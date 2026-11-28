@@ -12,6 +12,8 @@
   stack archive <NAME>             pack a skill into _archive/<topic>/ and remove it from both tools
   stack restore <NAME>             bring back the newest archived copy of a skill
   stack mcp [--apply]              compare MCP configs with stack.toml targets; --apply writes them
+  stack secret [ls]                list the secrets MCP servers need and whether the Keychain has them
+  stack secret set NAME            save a secret to the macOS Keychain (interactive terminal only)
   stack check                      tamper and drift check; rebuilds registry.html
   stack scan <FOLDER>              strict scan of any folder
   stack links | registry           regenerate link views | registry page
@@ -545,23 +547,64 @@ def norm(d):
     return ('cmd', d.get('command'), tuple(d.get('args', []) or []))
 
 
+def wanted_spec(m):
+    """The launch spec a tool config should hold. Servers with `secrets` start through
+    bin/with-secrets, which reads the values from the Keychain, so configs hold no values."""
+    if m.get('url'):
+        return {'url': m['url']}
+    cmd, cargs = m.get('command'), list(m.get('args', []))
+    if m.get('secrets'):
+        cmd, cargs = os.path.join(BIN, 'with-secrets'), [*m['secrets'], '--', cmd, *cargs]
+    return {'command': cmd, 'args': cargs}
+
+
+def inline_secrets(m, entry):
+    """Names from m['secrets'] whose value sits in plain text in a tool config entry."""
+    env = (entry or {}).get('env') or {}
+    return [s for s in m.get('secrets', []) if env.get(s)]
+
+
+def backup_config(path, label):
+    """Copy a config into .quarantine/backups (mode 600), with secret values blanked."""
+    bk = os.path.join(QUAR, 'backups')
+    os.makedirs(bk, exist_ok=True)
+    ext = os.path.splitext(path)[1]
+    out = os.path.join(bk, f'{label}-{datetime.datetime.now():%Y%m%d-%H%M%S}{ext}')
+    text = open(path).read()
+    for n in secret_names():
+        # JSON "NAME": "value" and TOML NAME = "value"
+        n = re.escape(n)
+        text = re.sub(rf'("{n}"\s*:\s*|\b{n}\s*=\s*)"[^"\n]*"', r'\1"<moved to the Keychain>"', text)
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        f.write(text)
+    return out
+
+
 def cmd_mcp(args):
     apply = '--apply' in args
     cfg = manifest().get('mcp', {})
     cur = current_mcp()
     plan = []
+    in_keychain = {}
     for name, m in cfg.items():
         targets = m.get('targets')
         if targets is None:
             continue  # not managed by stack (app-managed or kept as is)
-        want = ('url', m['url']) if m.get('url') else ('cmd', m.get('command'), tuple(m.get('args', [])))
+        spec = wanted_spec(m)
+        want = ('url', spec['url']) if 'url' in spec else ('cmd', spec['command'], tuple(spec['args']))
         for tool in targets:
-            have = norm(cur[tool].get(name))
-            if m.get('env'):
+            entry = cur[tool].get(name)
+            have = norm(entry)
+            if m.get('env') and not m.get('secrets'):
                 if have is None:
-                    plan.append((name, tool, 'skip', f'needs {", ".join(m["env"])}; waits for the Keychain step'))
+                    plan.append((name, tool, 'skip', f'needs {", ".join(m["env"])} inline; list them under `secrets` instead'))
                 continue
-            if have == want:
+            if have == want and not inline_secrets(m, entry):
+                continue
+            missing = [s for s in m.get('secrets', []) if not in_keychain.setdefault(s, kc_has(s))]
+            if missing:
+                plan.append((name, tool, 'skip', f'{missing[0]} is not in the Keychain yet; run in your terminal: stack secret set {missing[0]}'))
                 continue
             plan.append((name, tool, 'add' if have is None else 'update', m))
     managed = {n for n, m in cfg.items() if m.get('targets') is not None}
@@ -583,30 +626,115 @@ def cmd_mcp(args):
         if todo:
             print('\ndry run; rerun with --apply to write these')
         return
-    if any(t == 'codex' for _, t, _, _ in todo):
-        bk = os.path.join(QUAR, 'backups')
-        os.makedirs(bk, exist_ok=True)
-        shutil.copy2(os.path.join(HOME, '.codex', 'config.toml'), os.path.join(bk, f'codex-config-{datetime.datetime.now():%Y%m%d-%H%M%S}.toml'))
+    tools = {t for _, t, _, _ in todo}
+    if 'codex' in tools:
+        backup_config(os.path.join(HOME, '.codex', 'config.toml'), 'codex-config')
+    if 'desktop' in tools:
+        backup_config(DESKTOP_CFG, 'desktop-config')
     for name, tool, op, m in todo:
+        spec = wanted_spec(m)
         if tool == 'claude':
             if op == 'update':
                 run(['claude', 'mcp', 'remove', name, '-s', 'user'])
-            spec = {'type': 'http', 'url': m['url']} if m.get('url') else {'type': 'stdio', 'command': m['command'], 'args': m.get('args', [])}
+            spec = {'type': 'http', **spec} if 'url' in spec else {'type': 'stdio', **spec}
             run(['claude', 'mcp', 'add-json', name, json.dumps(spec), '-s', 'user'])
         elif tool == 'codex':
             if op == 'update':
                 run([codex_cli(), 'mcp', 'remove', name])
-            cmd = [codex_cli(), 'mcp', 'add', name] + (['--url', m['url']] if m.get('url') else ['--', m['command'], *m.get('args', [])])
-            run(cmd)
+            run([codex_cli(), 'mcp', 'add', name] + (['--url', spec['url']] if 'url' in spec else ['--', spec['command'], *spec['args']]))
         elif tool == 'desktop':
             d = json.load(open(DESKTOP_CFG))
-            shutil.copy2(DESKTOP_CFG, DESKTOP_CFG + f'.bak-{datetime.datetime.now():%Y%m%d-%H%M%S}')
-            d.setdefault('mcpServers', {})[name] = {'url': m['url']} if m.get('url') else {'command': m['command'], 'args': m.get('args', [])}
+            d.setdefault('mcpServers', {})[name] = spec  # replaces the whole entry, so inline env values go too
             tmp = DESKTOP_CFG + '.tmp'
-            json.dump(d, open(tmp, 'w'), indent=2)
+            with open(tmp, 'w') as f:
+                json.dump(d, f, indent=2)
+            os.chmod(tmp, os.stat(DESKTOP_CFG).st_mode & 0o777)
             os.replace(tmp, DESKTOP_CFG)
         print(f'done   {op} {name} -> {tool}')
     print('Restart the affected apps to load the change.')
+
+
+# ── secrets (macOS Keychain) ─────────────────────────────────────────────
+
+KC_SERVICE = os.environ.get('STACK_KEYCHAIN_SERVICE') or 'agents-stack'
+SECURITY = '/usr/bin/security'
+# Always the account's own login Keychain, found from the user database rather than $HOME.
+import pwd  # noqa: E402
+LOGIN_KC = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, 'Library', 'Keychains', 'login.keychain-db')
+VAR_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,63}$')
+# What `security -i` can take unquoted. Covers API keys and tokens; anything else is refused.
+VALUE_RE = re.compile(r'^[A-Za-z0-9._~+/=:-]{8,4096}$')
+
+
+def kc_has(name):
+    """True when the Keychain holds NAME. Never reads the value."""
+    return subprocess.run([SECURITY, 'find-generic-password', '-s', KC_SERVICE, '-a', name, LOGIN_KC],
+                          capture_output=True).returncode == 0
+
+
+def secret_names():
+    return sorted({s for m in manifest().get('mcp', {}).values() for s in m.get('secrets', [])})
+
+
+def inline_values(name):
+    """{(tool, server): value} for env var NAME written in plain text in the MCP configs. Never printed."""
+    out = {}
+    for tool, servers in current_mcp().items():
+        for srv, c in servers.items():
+            v = (c.get('env') or {}).get(name)
+            if v:
+                out[(tool, srv)] = v
+    return out
+
+
+def cmd_secret(args):
+    sub = args[0] if args else 'ls'
+    if sub == 'ls':
+        names = secret_names()
+        if not names:
+            print('stack.toml lists no secrets')
+        for n in names:
+            users = [s for s, m in manifest()['mcp'].items() if n in m.get('secrets', [])]
+            inline = sorted(f'{t}:{s}' for t, s in inline_values(n))
+            print(f'{n:24} Keychain: {"yes" if kc_has(n) else "MISSING":8} used by: {", ".join(users)}'
+                  + (f'\n{"":24} still in plain text in: {", ".join(inline)}' if inline else ''))
+        return
+    if sub != 'set' or len(args) != 2:
+        die('usage: stack secret [ls] | stack secret set NAME')
+    name = args[1]
+    if not VAR_RE.match(name):
+        die(f'bad secret name {name!r}: use an environment variable name like GEMINI_API_KEY')
+    # Same gate as approve: the value goes in from a person's terminal, never through an agent.
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        die('secret set only runs in an interactive terminal. Run it yourself, not through an agent.', 3)
+    import getpass
+    print(f'Saving {name} to your login Keychain (item "{KC_SERVICE}/{name}").')
+    value = getpass.getpass('Paste a new value and press Enter (input is hidden),\n'
+                            'or just press Enter to copy the value the MCP configs use now: ').strip()
+    src = 'the value you pasted'
+    if not value:
+        found = set(inline_values(name).values())
+        if not found:
+            die(f'no MCP config holds {name}; run again and paste the value')
+        if len(found) > 1:
+            die(f'the MCP configs hold {len(found)} different values for {name}; run again and paste the one to keep')
+        value, src = found.pop(), 'the value from the current MCP configs'
+    if not VALUE_RE.match(value):
+        die('the value has characters this command cannot store safely '
+            '(allowed: letters, digits and . _ ~ + / = : -, 8 to 4096 characters)')
+    if ' ' in LOGIN_KC or not re.match(r'^[A-Za-z0-9._-]+$', KC_SERVICE):
+        die(f'cannot pass {LOGIN_KC!r} / {KC_SERVICE!r} to security -i unquoted')
+    # Through stdin, so the value never shows up in the process list.
+    subprocess.run([SECURITY, '-i'], capture_output=True, text=True,
+                   input=f'add-generic-password -U -s {KC_SERVICE} -a {name} -l {KC_SERVICE}/{name} '
+                         f'-j set-by-stack-secret-{TODAY} -w {value} {LOGIN_KC}\n')
+    got =subprocess.run([SECURITY, 'find-generic-password', '-s', KC_SERVICE, '-a', name, '-w', LOGIN_KC],
+                         capture_output=True, text=True).stdout.rstrip('\n')
+    ok, value, got = got == value, None, None
+    if not ok:
+        die('the Keychain did not store the value (read-back differs); nothing changed in the MCP configs')
+    print(f'Saved {name} ({src}).')
+    print('Next: tell the agent it is done, or run: stack mcp --apply')
 
 
 # ── check ────────────────────────────────────────────────────────────────
@@ -638,6 +766,7 @@ def cmd_check(args):
             if os.path.isdir(d):
                 print(f'\nscan of changed skill {d.replace(HOME, "~")}:')
                 print(scan_folder(d).stdout.rstrip())
+    problems += check_secrets() + check_guards()
     staged = [d for d in os.listdir(QUAR) if os.path.isfile(os.path.join(QUAR, d, 'meta.json'))] if os.path.isdir(QUAR) else []
     if staged:
         print(f'note: {len(staged)} item(s) staged and waiting for approval (stack staged)')
@@ -647,8 +776,59 @@ def cmd_check(args):
     return 1 if problems else 0
 
 
+def check_secrets():
+    """Secrets listed in stack.toml: none in plain text in a tool config, all in the Keychain."""
+    problems = 0
+    cur = current_mcp()
+    for name, m in manifest().get('mcp', {}).items():
+        for tool, servers in cur.items():
+            leaked = inline_secrets(m, servers.get(name))
+            if leaked:
+                problems += 1
+                print(f'PROBLEM {", ".join(leaked)} is in plain text in the {tool} config for {name} (stack mcp --apply moves it out)')
+    for n in secret_names():
+        if not kc_has(n):
+            problems += 1
+            print(f'PROBLEM {n} is not in the Keychain, so servers that need it fail to start (run in your terminal: stack secret set {n})')
+    return problems
+
+
+CLAUDE_SETTINGS = os.path.join(HOME, '.claude', 'settings.json')
+CODEX_RULES = os.path.join(HOME, '.codex', 'rules', 'default.rules')
+
+
+def check_guards():
+    """The [guards] rules in stack.toml must still be in the Claude and Codex configs."""
+    g = manifest().get('guards', {})
+    problems = 0
+    try:
+        perms = json.load(open(CLAUDE_SETTINGS)).get('permissions', {}) or {}
+    except (OSError, ValueError) as e:
+        print(f'PROBLEM cannot read {CLAUDE_SETTINGS}: {e}')
+        return 1
+    for kind in ('ask', 'deny'):
+        missing = [r for r in g.get(f'claude_{kind}', []) if r not in (perms.get(kind) or [])]
+        if missing:
+            problems += 1
+            print(f'PROBLEM ~/.claude/settings.json lost {kind} rule(s): {"; ".join(missing)}')
+    allowed = set(perms.get('allow') or [])
+    back = [r for r in g.get('claude_not_allow', []) if r in allowed]
+    if back:
+        problems += 1
+        print(f'PROBLEM ~/.claude/settings.json allows again: {"; ".join(back)}')
+    if g.get('codex_rules'):
+        src = os.path.join(HUB, g['codex_rules'])
+        want = [l.strip() for l in open(src) if l.strip() and not l.lstrip().startswith('#')]
+        have = open(CODEX_RULES).read() if os.path.exists(CODEX_RULES) else ''
+        missing = [l for l in want if l not in have]
+        if missing:
+            problems += 1
+            print(f'PROBLEM ~/.codex/rules/default.rules lost {len(missing)} stack rule(s); copy them back from ~/.agents/{g["codex_rules"]}')
+    return problems
+
+
 COMMANDS = dict(ls=cmd_ls, add=cmd_add, update=cmd_update, staged=cmd_staged, approve=cmd_approve, discard=cmd_discard,
-                mv=cmd_mv, archive=cmd_archive, restore=cmd_restore, mcp=cmd_mcp, check=cmd_check)
+                mv=cmd_mv, archive=cmd_archive, restore=cmd_restore, mcp=cmd_mcp, secret=cmd_secret, check=cmd_check)
 
 
 def main():

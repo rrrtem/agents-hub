@@ -1,0 +1,4 @@
+# Stack guards for Codex (source of truth; `stack check` makes sure each rule line is in ~/.codex/rules/default.rules).
+prefix_rule(pattern=["stack", "approve"], decision="forbidden", justification="stack approve is the user's own approval step; they run it in their terminal")
+prefix_rule(pattern=["stack", "secret", "set"], decision="forbidden", justification="secrets go into the Keychain from the user's own terminal only")
+prefix_rule(pattern=["security", ["find-generic-password", "find-internet-password", "dump-keychain", "export"]], decision="forbidden", justification="agents must not read secrets from the Keychain")

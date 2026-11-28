@@ -16,6 +16,7 @@ import hashlib
 import html
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -356,13 +357,20 @@ def collect_plugins(use_cli):
 # ── MCP servers ──────────────────────────────────────────────────────────
 
 def describe_server(d):
+    kc = []
     if d.get('url'):
         how = d['url']
     else:
-        how = ' '.join([d.get('command', '')] + [str(a) for a in d.get('args', [])])
+        cmd, args = d.get('command', ''), [str(a) for a in d.get('args', []) or []]
+        if os.path.basename(cmd) == 'with-secrets' and '--' in args:
+            # Started through the Keychain wrapper: show the real command and mark the secrets.
+            i = args.index('--')
+            kc, cmd, args = args[:i], (args[i + 1:] or [''])[0], args[i + 2:]
+        how = ' '.join([cmd] + args)
     env = d.get('env') or {}
     headers = d.get('headers') or d.get('http_headers') or {}
-    names = sorted(list(env.keys()) + [f'header {h}' for h in headers.keys()] + list(d.get('env_vars', []) or []))
+    names = sorted(list(env.keys()) + [f'header {h}' for h in headers.keys()] + list(d.get('env_vars', []) or [])
+                   + [f'{k} (Keychain)' for k in kc])
     inline = [k for k, v in list(env.items()) + list(headers.items()) if SECRETISH.search(k) and isinstance(v, str) and v and '${' not in v]
     return tilde(how.strip()), names, inline
 
@@ -376,7 +384,10 @@ def collect_mcp(plugin_mcp):
         r['tools'].setdefault(tool, []).append(scope)
         r['secrets'] |= set(names)
         for k in inline:
-            warn('risk', f'MCP <b>{html.escape(name)}</b>: {html.escape(k)} is stored in plain text in {html.escape(config_file)}. Phase 3 moves it to the Keychain.')
+            fix = ('run <code>stack secret set ' + html.escape(k) + '</code> in your terminal, then <code>stack mcp --apply</code>'
+                   if k in CFG.get('mcp', {}).get(name, {}).get('secrets', [])
+                   else 'list it under <code>secrets</code> for this server in stack.toml, then run <code>stack secret set ' + html.escape(k) + '</code> and <code>stack mcp --apply</code>')
+            warn('risk', f'MCP <b>{html.escape(name)}</b>: {html.escape(k)} is stored in plain text in {html.escape(config_file)}. To move it to the Keychain, {fix}.')
 
     for name, d in (CLAUDE_JSON.get('mcpServers') or {}).items():
         add(name, 'claude', 'user', d, '~/.claude.json')
@@ -411,9 +422,15 @@ def collect_mcp(plugin_mcp):
         if targets is not None:
             missing = [t for t in targets if t not in r['tools']]
             if missing:
-                why_missing = ' (waits for the Keychain step)' if meta.get('env') else '; run <code>stack mcp --apply</code>'
+                why_missing = ' (its env values are inline; list them under <code>secrets</code>)' if meta.get('env') and not meta.get('secrets') else '; run <code>stack mcp --apply</code>'
                 warn('info', f'MCP <b>{html.escape(name)}</b> should also be in {", ".join(missing)}{why_missing}.')
         out.append(r)
+    for s in sorted({s for m in cfg_mcp.values() for s in m.get('secrets', [])}):
+        # Existence only; the value is never read.
+        if subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', os.environ.get('STACK_KEYCHAIN_SERVICE') or 'agents-stack', '-a', s,
+                           os.path.join(pwd.getpwuid(os.getuid()).pw_dir, 'Library', 'Keychains', 'login.keychain-db')], capture_output=True).returncode != 0:
+            users = ', '.join(n for n, m in cfg_mcp.items() if s in m.get('secrets', []))
+            warn('fix', f'Secret <b>{html.escape(s)}</b> is not in the Keychain, so {html.escape(users)} cannot get it. Run <code>stack secret set {html.escape(s)}</code> in your terminal.')
     for name in cfg_mcp:
         if name not in rows:
             warn('fix', f'stack.toml lists MCP server <b>{html.escape(name)}</b>, but no tool config has it.')

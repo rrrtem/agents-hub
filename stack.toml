@@ -327,6 +327,7 @@ claude_deny = [
   "Bash(security find-internet-password:*)",
   "Bash(security dump-keychain:*)",
   "Bash(security export:*)",
+  "Bash(*with-secrets*)",
   "Bash(with-secrets:*)",
   "Bash(./with-secrets:*)",
   "Bash(~/.agents/bin/with-secrets:*)",

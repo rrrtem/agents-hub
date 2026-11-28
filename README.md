@@ -14,6 +14,8 @@ One source of truth for skills, plugins, MCP servers and shared instructions, us
 | `bin/stack-links`, `bin/stack-registry`, `bin/skillscan.py` | Link views, registry page, scanner (`stack` calls them) |
 | `bin/with-secrets` | Starts an MCP server with its secrets read from the macOS Keychain; MCP configs point here instead of holding the values |
 | `rules/codex.rules` | Codex guard rules; each line must also be in `~/.codex/rules/default.rules` |
+| `rules/secrets.allow` | Generated: which exact server command gets which secret. `bin/with-secrets` refuses anything else |
+| `tests/with-secrets-test.sh` | Attack tests for the wrapper, with dummy Keychain items. Run it yourself: `sh ~/.agents/tests/with-secrets-test.sh` |
 | `_archive/` | Retired skills as `.tgz` (plus their manifest entry), removed MCP entries, the old `CLAUDE.md` |
 | `.quarantine/` | Staged downloads waiting for approval, and config backups (not tracked) |
 

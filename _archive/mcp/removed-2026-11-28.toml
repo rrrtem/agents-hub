@@ -1,0 +1,19 @@
+# MCP servers removed from Claude Code user scope on 2026-11-28.
+# Reason: the apps behind them are not installed and both servers were down.
+# Secret values are not stored here. The full original entries are in
+# ~/Backups/agent-stack-2026-11-28.tgz (.claude.json).
+
+[mcp.paper]
+topic = "design"
+type = "http"
+url = "http://127.0.0.1:29979/mcp"
+
+[mcp.metapilot-native]
+topic = "publishing"
+type = "http"
+url = "http://127.0.0.1:19501/mcp"
+headers = ["Authorization"]   # value redacted; see the backup if you reinstall it
+
+# Claude plugin and marketplace removed: resolve-mcp@resolve-mcp-local (0.1.6, disabled).
+# Its marketplace pointed to "/Users/fixed/A — CODE GIT/resolve-mcp", which no longer exists.
+# The working resolve-mcp server (PyPI 0.1.6) stays in user scope.

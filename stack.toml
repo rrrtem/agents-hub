@@ -1,0 +1,225 @@
+# stack.toml: the single source of truth for Claude Code + Codex.
+#
+# Skills physically live in library/<topic>/<skill>/. `bin/stack-links`
+# generates the flat views ~/.agents/skills (Codex) and ~/.claude/skills (Claude).
+# Plugins live in each tool's own plugin manager and are only recorded here.
+# MCP servers are recorded here; the generator that writes the tool configs
+# from this file comes in phase 4. No secret values belong in this file.
+
+topics = ["research", "texts", "thinking", "design", "3d", "video", "publishing", "dev", "system"]
+
+[views]
+# Already in Claude via the claude.ai skill sync; linking them too would
+# show each one twice. The library copy is the master: after editing, re-upload
+# to claude.ai.
+claude_exclude = ["rrrtem-voice", "instagram-story-scripts", "chichis-offer", "brainstorm", "design-brief-research"]
+codex_exclude = []
+
+# ── Skills ───────────────────────────────────────────────────────────────
+# source: own | claude.ai | github:<owner>/<repo>[/<path>]@<commit> | link:<path>
+# verified: result of the phase 1 upstream comparison (2026-11-28)
+
+[skills.visual-references]
+topic = "research"
+source = "own"
+
+[skills.design-brief-research]
+topic = "research"
+source = "own"
+note = "Newer than the claude.ai copy; re-upload to claude.ai"
+
+[skills.rrrtem-voice]
+topic = "texts"
+source = "claude.ai"
+
+[skills.instagram-story-scripts]
+topic = "texts"
+source = "claude.ai"
+
+[skills.chichis-offer]
+topic = "texts"
+source = "claude.ai"
+
+[skills.brainstorm]
+topic = "thinking"
+source = "claude.ai"
+
+[skills.grilling]
+topic = "thinking"
+source = "own"
+
+[skills.grill-me]
+topic = "thinking"
+source = "own"
+note = "Alias that runs /grilling"
+
+[skills.explain]
+topic = "thinking"
+source = "own"
+
+[skills.interface-craft]
+topic = "design"
+source = "third-party, origin unknown (Josh Puckett)"
+verified = "pattern scan only"
+
+[skills.redesign]
+topic = "design"
+source = "own"
+
+[skills.fireworks-tech-graph]
+topic = "design"
+source = "github:yizhiyanhua-ai/fireworks-tech-graph"
+verified = "all 46 files exist in upstream history"
+
+[skills.agentation]
+topic = "design"
+source = "github:benjitaylor/agentation/skills/agentation@4a3b08f812"
+verified = "byte-identical"
+
+[skills.agentation-self-driving]
+topic = "design"
+source = "github:benjitaylor/agentation/skills/agentation-self-driving@51f3ea0161"
+verified = "byte-identical"
+
+[skills.blender-scan-reel]
+topic = "3d"
+source = "own"
+
+[skills.ig-pilot]
+topic = "publishing"
+source = "link:/Users/fixed/Projects/ig-pilot/skill"
+
+[skills.here-now]
+topic = "publishing"
+source = "github:heredotnow/skill/here-now@6838330e9c"
+verified = "byte-identical"
+
+[skills.az-pr]
+topic = "dev"
+source = "own"
+
+[skills.az-review]
+topic = "dev"
+source = "own"
+
+[skills.supabase]
+topic = "dev"
+source = "github:supabase/agent-skills/skills/supabase@4bb13d858d"
+verified = "byte-identical"
+
+[skills.supabase-postgres-best-practices]
+topic = "dev"
+source = "github:supabase/agent-skills/skills/supabase-postgres-best-practices@7a646f8812"
+verified = "byte-identical"
+
+[skills.ma]
+topic = "system"
+source = "own"
+
+# ── Plugins (installed by each tool's plugin manager) ────────────────────
+
+[plugins.superpowers]
+topic = "thinking"
+upstream = "github:obra/superpowers"
+claude = "superpowers@claude-plugins-official 7.0.2"
+codex = "superpowers@openai-curated-remote 7.0.1"
+
+[plugins.impeccable]
+topic = "design"
+upstream = "github:pbakaus/impeccable"
+claude = "impeccable@impeccable 4.11.1"
+codex_available = "impeccable@openai-curated-remote 4.3.1"
+
+[plugins.frontend-design]
+topic = "design"
+claude = "frontend-design@claude-plugins-official"
+
+[plugins.figma]
+topic = "design"
+claude = "figma@claude-plugins-official"
+codex = "figma@openai-curated-remote"
+
+[plugins.playground]
+topic = "design"
+claude = "playground@claude-plugins-official"
+
+[plugins.youtube]
+topic = "research"
+upstream = "github:JCodesMore/youtube-for-ai-agents"
+claude = "youtube@jcodesmore-plugins 0.2.0 (locally patched)"
+
+[plugins.dev-tools]
+topic = "dev"
+claude = ["code-review", "code-simplifier", "security-guidance", "claude-md-management", "skill-creator",
+          "agent-sdk-dev", "vercel", "sanity", "chrome-devtools-mcp", "playwright", "context7", "swift-lsp"]
+codex = ["github@openai-curated-remote"]
+
+[plugins.superset]
+topic = "dev"
+note = "Managed by the Superset app: ~/.claude/skills/superset and ~/.agents/skills/superset-*; not tracked in git"
+
+[plugins.system]
+topic = "system"
+claude = ["i-have-adhd@i-have-adhd", "explanatory-output-style@claude-plugins-official"]
+
+# ── MCP servers ──────────────────────────────────────────────────────────
+# where: which tool configs hold it today. Phase 4 generates them from here.
+
+[mcp.art-mcp]
+topic = "research"
+command = "/usr/local/bin/node"
+args = ["/usr/local/lib/node_modules/art-mcp/dist/index.js"]
+version = "npm art-mcp 0.2.1"
+where = ["claude", "codex"]
+
+[mcp.open-museum]
+topic = "research"
+command = "/usr/local/bin/node"
+args = ["/usr/local/lib/node_modules/open-museum-mcp/dist/server.js"]
+version = "npm open-museum-mcp 0.21.0"
+where = ["claude", "codex"]
+
+[mcp.cosmos]
+topic = "research"
+command = "/usr/local/bin/node"
+args = ["/usr/local/lib/node_modules/cosmos-mcp/dist/index.js"]
+version = "npm cosmos-mcp 0.1.0"
+where = ["claude", "codex"]
+
+[mcp.arena]
+topic = "research"
+url = "https://mcp.are.na/mcp"
+where = ["claude", "codex"]
+
+[mcp.agentation]
+topic = "design"
+command = "/usr/local/bin/agentation-mcp"
+args = ["server"]
+version = "npm agentation-mcp 1.2.0 (global install, pinned)"
+where = ["claude"]
+
+[mcp.blender]
+topic = "3d"
+command = "/Users/fixed/.local/bin/blender-mcp"
+version = "Blender Lab MCP 1.0.3 (local install)"
+where = ["claude", "codex"]
+
+[mcp.resolve-mcp]
+topic = "video"
+command = "/Users/fixed/.local/bin/resolve-mcp"
+version = "PyPI resolve-mcp 0.1.6 (jenkinsm13)"
+env = ["GEMINI_API_KEY"]
+where = ["claude", "claude-desktop"]
+
+[mcp.resolve-assistant]
+topic = "video"
+command = "/Users/fixed/.local/bin/resolve-assistant"
+version = "PyPI resolve-assistant 0.1.5 (jenkinsm13)"
+env = ["GEMINI_API_KEY"]
+where = ["claude", "claude-desktop"]
+note = "Key value is still inline in the configs; phase 3 moves it to the Keychain"
+
+[mcp.zapier]
+topic = "system"
+url = "https://mcp.zapier.com/api/v1/connect"
+where = ["claude (local scope: /Users/fixed)"]

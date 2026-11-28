@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""stack-links: regenerate the flat skill views from the topic library.
+
+Source of truth:  ~/.agents/library/<topic>/<skill>/SKILL.md
+Generated views:  ~/.agents/skills/<skill>   (Codex reads this natively)
+                  ~/.claude/skills/<skill>   (Claude Code)
+
+Rules
+- A skill name must be unique across all topics, or nothing is changed.
+- Only symlinks are ever removed from a view; real folders are never touched.
+  A real folder with the same name as a library skill stops the run.
+- Skills listed in stack.toml under [views] claude_exclude are not linked
+  into Claude (their claude.ai-synced copy is already there).
+
+Usage: stack-links [--dry-run]
+"""
+import os, sys, tomllib
+
+HOME = os.path.expanduser('~')
+HUB = os.path.join(HOME, '.agents')
+LIB = os.path.join(HUB, 'library')
+VIEWS = {
+    'codex': os.path.join(HUB, 'skills'),
+    'claude': os.path.join(HOME, '.claude', 'skills'),
+}
+OWNED_MARKERS = ('/.agents/library/', '/.agents/skills/', '.agents/library/', '.agents/skills/')
+
+
+def load_config():
+    p = os.path.join(HUB, 'stack.toml')
+    if not os.path.exists(p):
+        return {}
+    with open(p, 'rb') as f:
+        return tomllib.load(f)
+
+
+def library():
+    found = {}
+    dupes = []
+    for topic in sorted(os.listdir(LIB)):
+        tdir = os.path.join(LIB, topic)
+        if topic.startswith('.') or not os.path.isdir(tdir):
+            continue
+        for name in sorted(os.listdir(tdir)):
+            sdir = os.path.join(tdir, name)
+            if name.startswith('.') or not os.path.isfile(os.path.join(sdir, 'SKILL.md')):
+                continue
+            if name in found:
+                dupes.append((name, found[name][0], topic))
+            found[name] = (topic, sdir)
+    return found, dupes
+
+
+def owned(link_path):
+    """A symlink is ours if it points into the hub, or is dangling."""
+    target = os.readlink(link_path)
+    if any(m in target for m in OWNED_MARKERS):
+        return True
+    return not os.path.exists(link_path)
+
+
+def main(dry):
+    cfg = load_config()
+    exclude = {'claude': set(cfg.get('views', {}).get('claude_exclude', [])),
+               'codex': set(cfg.get('views', {}).get('codex_exclude', []))}
+    skills, dupes = library()
+    if dupes:
+        for n, a, b in dupes:
+            print(f'ERROR duplicate skill name "{n}" in topics {a} and {b}')
+        sys.exit(2)
+    ops, errors = [], []
+    for view, vdir in VIEWS.items():
+        os.makedirs(vdir, exist_ok=True)
+        want = {n: t for n, t in skills.items() if n not in exclude[view]}
+        for entry in sorted(os.listdir(vdir)):
+            p = os.path.join(vdir, entry)
+            if os.path.islink(p):
+                if entry in want or owned(p):
+                    ops.append(('rm', p, None))
+            elif entry in want:
+                errors.append(f'ERROR real folder {p} has the name of library skill "{entry}"')
+        for name, (topic, sdir) in sorted(want.items()):
+            rel = os.path.relpath(sdir, vdir)
+            ops.append(('ln', os.path.join(vdir, name), rel))
+    if errors:
+        print('\n'.join(errors))
+        sys.exit(3)
+    changed = 0
+    for op, p, rel in ops:
+        if op == 'ln':
+            if os.path.islink(p) and os.readlink(p) == rel:
+                continue
+            changed += 1
+            print(f'link  {p} -> {rel}')
+            if not dry:
+                if os.path.islink(p):
+                    os.unlink(p)
+                os.symlink(rel, p)
+        elif op == 'rm':
+            name = os.path.basename(p)
+            view = 'codex' if p.startswith(VIEWS['codex']) else 'claude'
+            wanted = name in skills and name not in exclude[view]
+            if not wanted:
+                changed += 1
+                print(f'unlink {p} (was -> {os.readlink(p)})')
+                if not dry:
+                    os.unlink(p)
+    print(f'{"would change" if dry else "changed"} {changed} link(s); library has {len(skills)} skills')
+
+
+if __name__ == '__main__':
+    main('--dry-run' in sys.argv)

@@ -1,0 +1,62 @@
+{
+  "version": 3,
+  "skills": {
+    "here-now": {
+      "source": "heredotnow/skill",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/heredotnow/skill.git",
+      "skillPath": "here-now/SKILL.md",
+      "skillFolderHash": "2054c3875cda57dd924c2e4ef1b8d799d764ab5d",
+      "installedAt": "2026-03-05T06:49:01.996Z",
+      "updatedAt": "2026-11-04T09:17:31.653Z"
+    },
+    "agentation": {
+      "source": "benjitaylor/agentation",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/benjitaylor/agentation.git",
+      "skillPath": "skills/agentation/SKILL.md",
+      "skillFolderHash": "681e4c2a06b0959f92b1a55d5043866e7f6f6c9b",
+      "installedAt": "2026-03-24T18:33:50.690Z",
+      "updatedAt": "2026-03-24T18:33:50.690Z"
+    },
+    "agentation-self-driving": {
+      "source": "benjitaylor/agentation",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/benjitaylor/agentation.git",
+      "skillPath": "skills/agentation-self-driving/SKILL.md",
+      "skillFolderHash": "bbf519c3583376c27845a74212a53e5bcba6818e",
+      "installedAt": "2026-03-24T18:33:51.150Z",
+      "updatedAt": "2026-03-24T18:33:51.150Z"
+    },
+    "fireworks-tech-graph": {
+      "source": "yizhiyanhua-ai/fireworks-tech-graph",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/yizhiyanhua-ai/fireworks-tech-graph.git",
+      "skillPath": "SKILL.md",
+      "skillFolderHash": "44af4fbec40276b94e54a275162e2ae803e5e13c",
+      "installedAt": "2026-04-17T10:55:52.235Z",
+      "updatedAt": "2026-04-17T10:55:52.235Z"
+    },
+    "supabase": {
+      "source": "supabase/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/supabase/agent-skills.git",
+      "skillPath": "skills/supabase/SKILL.md",
+      "skillFolderHash": "0a6d2a53c392275e02d8f88c728efe5c45427f11",
+      "pluginName": "supabase",
+      "installedAt": "2026-05-04T14:29:06.888Z",
+      "updatedAt": "2026-05-04T14:29:06.888Z"
+    },
+    "supabase-postgres-best-practices": {
+      "source": "supabase/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/supabase/agent-skills.git",
+      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
+      "skillFolderHash": "1ee0423a38c358caa23150dfaaed01bbae020bea",
+      "pluginName": "postgres-best-practices",
+      "installedAt": "2026-05-04T14:29:07.354Z",
+      "updatedAt": "2026-05-04T14:29:07.354Z"
+    }
+  },
+  "dismissed": {}
+}

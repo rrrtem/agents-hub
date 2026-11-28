@@ -1,0 +1,7 @@
+.DS_Store
+.quarantine/
+# Managed by the Superset app (rewritten on its updates)
+skills/superset-*
+commands/
+__pycache__/
+*.pyc

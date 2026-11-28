@@ -2,6 +2,18 @@
 
 One source of truth for skills, plugins, MCP servers and shared instructions, used by Claude Code and Codex.
 
+## How it works
+
+- **Masters:** every skill has one master copy in `library/<topic>/<skill>/`. Claude Code and Codex on this Mac read it through generated links, so a change is live in both tools at once.
+- **Editing:** edit the master, then `stack save NAME -m "what changed"`. Never edit a copy.
+- **Copies:** project repos get copies only for cloud agents (`stack export`). Each copy holds a `.stack-export.json` marker. Edits made in a copy come back only through `stack import` and your approval. Skills uploaded to claude.ai are copies too: re-upload after a change. The rules for agents are in `AGENTS.md`, under "Skills: one master, copies only for the cloud".
+- **Anything from outside** (GitHub, other folders) goes to `.quarantine/` and is scanned. Only `stack approve`, run by you in your terminal, installs it.
+- **Safety net:**
+  - every change is a git commit in this folder;
+  - `stack check` reports uncommitted changes, drift, secrets in plain text and missing guard rules;
+  - MCP secrets live in the macOS Keychain, not in config files.
+- **Inventory:** `stack.toml` lists what is installed and why. `registry.html` shows the same live. The history and the reasons behind the setup are in `~/Documents/skills-mcp-audit-2026-11-27.md`.
+
 | Path | What it is |
 |---|---|
 | `AGENTS.md` | Shared global instructions. Codex reads it as `~/.codex/AGENTS.md` (a link); Claude imports it from `~/.claude/CLAUDE.md` |

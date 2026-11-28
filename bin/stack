@@ -1151,6 +1151,9 @@ def cmd_save(args):
         print('No unsaved changes in library skills.')
         return
     cfg = manifest()
+    # Who owns a skill comes from the last committed manifest, not the working file:
+    # an uncommitted `source = "own"` must not turn a dropped-in skill into "yours".
+    committed = tomllib.loads(run(['git', '-C', HUB, 'show', 'HEAD:stack.toml']).stdout).get('skills', {})
     names, needs_person, new_skills = [], [], []
     for (topic, name), paths in sorted(changed.items()):
         safe_topic(topic)
@@ -1169,11 +1172,11 @@ def cmd_save(args):
                 lp = os.path.join(dp, n)
                 if os.path.islink(lp) and not inside(lp, d):
                     die(f'{name}: {safe_text(os.path.relpath(lp, d))} links outside the skill folder; refusing to save')
-        entry = cfg.get('skills', {}).get(name)
+        entry = committed.get(name)
         if entry is None:
             needs_person.append(f'{name} (new skill)')
         elif entry.get('source') != 'own':
-            needs_person.append(f'{name} (source {entry.get("source")}, not your own)')
+            needs_person.append(f'{name} (source {safe_text(entry.get("source"))}, not your own)')
         scan = scan_folder(d)
         lines = [safe_text(l) for l in scan.stdout.splitlines()]
         counts = next((l for l in lines if l.startswith('findings:')), 'findings: unknown')
@@ -1195,9 +1198,9 @@ def cmd_save(args):
         # existing skills with a clean scan; a new or third-party skill dropped into the library
         # by hand must not get past quarantine that way.
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            die(f'only you can save these, in your own terminal: {"; ".join(needs_person)}. '
-                f'Run: stack save {" ".join(n for _, n in names)}', 3)
-        print('Needs your OK: ' + '; '.join(needs_person))
+            die(safe_text(f'only you can save these, in your own terminal: {"; ".join(needs_person)}. '
+                          f'Run: stack save {" ".join(n for _, n in names)}'), 3)
+        print(safe_text('Needs your OK: ' + '; '.join(needs_person)))
         if input('Save? [y/N] ').strip().lower() not in ('y', 'yes'):
             die('cancelled; nothing saved')
     for topic, name in new_skills:

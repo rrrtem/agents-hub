@@ -447,17 +447,53 @@ def approval_mode(m, scan_exit):
     return 'quick' if own and scan_exit == 0 else 'confirm'
 
 
+def safe_text(s):
+    """Escape control and other non-printing characters (terminal escape codes, bidi
+    overrides) so names and text from a staged skill can't rewrite the approval screen."""
+    return ''.join(c if c.isprintable() else repr(c)[1:-1] for c in str(s))
+
+
+def tree_files(root):
+    """{relative path: content hash or link target} for every file and link, never following links."""
+    out = {}
+    for dp, dns, fns in os.walk(root, followlinks=False):
+        for d in list(dns):
+            p = os.path.join(dp, d)
+            if d == '__pycache__':
+                dns.remove(d)
+            elif os.path.islink(p):
+                out[os.path.relpath(p, root)] = 'L' + os.readlink(p)
+                dns.remove(d)
+        for f in fns:
+            if f == '.DS_Store':
+                continue
+            p = os.path.join(dp, f)
+            if os.path.islink(p):
+                out[os.path.relpath(p, root)] = 'L' + os.readlink(p)
+            else:
+                with open(p, 'rb') as fh:
+                    out[os.path.relpath(p, root)] = hashlib.sha256(fh.read()).hexdigest()
+    return out
+
+
+REPORT_MAX_FILES = 30
+
+
 def print_short_report(m, staged_skill, scan):
-    """A few lines: what, from where, scan counts and top findings, pre-approved tools, files."""
-    print(f'{m["action"]} {m["name"]} -> library/{m["topic"]}   source: {m["source"]}'
-          + (f'\n  from: {m["origin"]}' if m.get('origin') else ''))
+    """What, from where, scan counts and top findings, pre-approved tools, and the changed files.
+    Everything that comes from the staged skill is escaped before it is printed."""
+    print(safe_text(f'{m["action"]} {m["name"]} -> library/{m["topic"]}   source: {m["source"]}')
+          + (f'\n  from: {safe_text(m["origin"])}' if m.get('origin') else ''))
     if m.get('from_copy'):
         print('  WARNING: written in a project copy, not in the hub (possibly by a cloud agent). Read the changes.')
-    lines = scan.stdout.splitlines()
+    lines = [safe_text(l) for l in scan.stdout.splitlines()]
     counts = next((l for l in lines if l.startswith('findings:')), 'findings: unknown')
     print(f'  scan {counts}')
-    for l in [l for l in lines if l.lstrip().startswith(('[high]', '[medium]'))][:5]:
+    serious = [l for l in lines if l.lstrip().startswith(('[high]', '[medium]'))]
+    for l in serious[:5]:
         print(f'   {l.strip()[:150]}')
+    if len(serious) > 5:
+        print(f'   … {len(serious) - 5} more high/medium findings. Full list: stack scan {safe_text(staged_skill)}')
     if any(l.startswith('pre-approved') for l in lines):
         # skillscan prints the allowed-tools entries right after this header, before the findings
         start = next(i for i, l in enumerate(lines) if l.startswith('pre-approved')) + 1
@@ -467,21 +503,16 @@ def print_short_report(m, staged_skill, scan):
                 break
             tools.append(l.strip())
         print('  pre-approved tools: ' + '; '.join(tools)[:200])
-    if m['action'] == 'update':
-        cur = find_skill(m['name'])[1]
-        out = run(['diff', '-rq', '--no-dereference', '-x', '.DS_Store', '-x', '__pycache__', cur, staged_skill], check=False).stdout
-        files = []
-        for l in out.splitlines():
-            mm = re.match(r'^Files (.+) and .+ differ$', l)
-            if mm:
-                files.append('~ ' + os.path.relpath(mm.group(1), cur))
-            elif l.startswith('Only in '):
-                d, f = l[8:].split(': ', 1)
-                files.append(('+ ' if d.startswith(staged_skill) else '- ')
-                             + os.path.relpath(os.path.join(d, f), staged_skill if d.startswith(staged_skill) else cur))
-    else:
-        files = sorted('+ ' + os.path.relpath(os.path.join(dp, f), staged_skill) for dp, _, fs in os.walk(staged_skill) for f in fs)
-    print(f'  files ({len(files)}): ' + (', '.join(files[:8]) + (' …' if len(files) > 8 else '') if files else 'no changes'))
+    new = tree_files(staged_skill)
+    old = tree_files(find_skill(m['name'])[1]) if m['action'] == 'update' else {}
+    files = ([f'~ {k}' for k in sorted(old.keys() & new.keys()) if old[k] != new[k]]
+             + [f'+ {k}' for k in sorted(new.keys() - old.keys())]
+             + [f'- {k}' for k in sorted(old.keys() - new.keys())])
+    print(f'  files ({len(files)}; ~ changed, + added, - removed):' + ('' if files else ' no changes'))
+    for f in files[:REPORT_MAX_FILES]:
+        print(f'    {safe_text(f)}')
+    if len(files) > REPORT_MAX_FILES:
+        print(f'    … {len(files) - REPORT_MAX_FILES} more. Look before answering: {safe_text(staged_skill)}')
 
 
 def cmd_approve(args):

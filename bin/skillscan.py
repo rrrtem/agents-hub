@@ -107,8 +107,17 @@ def scan(root):
     return dict(root=root, files_scanned=files, findings=findings, allowed_tools=allowed)
 
 
+def safe_text(s):
+    """Escape control and other non-printing characters (terminal escape codes, bidi
+    overrides) so text from a scanned file can't rewrite what the terminal shows."""
+    return ''.join(c if c.isprintable() else repr(c)[1:-1] for c in str(s))
+
+
 def report(res):
     order = {'high': 0, 'medium': 1, 'low': 2}
+    res = dict(res, root=safe_text(res['root']),
+               findings=[(s, r, safe_text(w), safe_text(d)) for s, r, w, d in res['findings']],
+               allowed_tools={safe_text(k): safe_text(v) for k, v in res['allowed_tools'].items()})
     f = sorted(res['findings'], key=lambda x: (order[x[0]], x[1], x[2]))
     counts = {s: sum(1 for x in f if x[0] == s) for s in order}
     print(f"scanned {res['files_scanned']} text files in {res['root']}")

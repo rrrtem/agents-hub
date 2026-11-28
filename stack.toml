@@ -13,8 +13,9 @@ topics = ["research", "texts", "docs", "thinking", "design", "3d", "video", "pub
 [views]
 # Already in Claude via the claude.ai skill sync; linking them too would
 # show each one twice. The library copy is the master: after editing, re-upload
-# to claude.ai.
-claude_exclude = ["rrrtem-voice", "instagram-story-scripts", "chichis-offer", "brainstorm", "design-brief-research"]
+# to claude.ai. When a skill is deleted on claude.ai, remove it here so the
+# hub copy is linked instead (rrrtem-voice and instagram-story-scripts: 2026-11-28).
+claude_exclude = ["chichis-offer", "brainstorm", "design-brief-research"]
 codex_exclude = []
 
 # ── Skills in the library ────────────────────────────────────────────────

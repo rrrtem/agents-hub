@@ -10,7 +10,10 @@
   stack export TARGET              copy the skills listed under [exports.TARGET] into that project
   stack import TARGET              stage edits someone made to those copies, for approval
   stack staged                     list staged items waiting for approval
-  stack approve <ID>               install a staged item (interactive terminal only; you type its name)
+  stack approve <ID>               install a staged item (interactive terminal only). Your own skill from
+                                   your own folder with a clean scan installs at once; anything else
+                                   shows a short scan report and asks y/n
+  stack export TARGET --replace    rewrite copies that were edited in the project (drops those edits)
   stack discard <ID>               delete a staged item
   stack mv <NAME> <TOPIC>          move a library skill to another topic
   stack archive <NAME>             pack a skill into _archive/<topic>/ and remove it from both tools
@@ -329,9 +332,10 @@ def cmd_update(args):
         raise
 
 
-def stage_local_update(name, folder, origin, extra_ignore=()):
+def stage_local_update(name, folder, origin, extra_ignore=(), from_copy=False):
     """Stage a new version of a library skill from a local folder. The hub stays the master
-    (source "own"); `stack approve` applies it after showing the scan."""
+    (source "own"); `stack approve` applies it after showing the scan. Returns False (and
+    stages nothing) when the folder holds nothing new."""
     safe_name(name)
     topic, cur = find_skill(name)
     if not cur:
@@ -343,10 +347,18 @@ def stage_local_update(name, folder, origin, extra_ignore=()):
     os.makedirs(work)
     skill_dir = os.path.join(work, 'skill', name)
     copy_skill(folder, skill_dir, extra_ignore)
+    if tree_hash(skill_dir) == tree_hash(cur):
+        shutil.rmtree(work)
+        print(f'{name}: nothing new compared with the library copy; nothing staged')
+        return False
     diff = run(['diff', '-ru', '--no-dereference', '-x', '.DS_Store', '-x', '__pycache__', cur, skill_dir], check=False).stdout
     print(f'\n{name}: changes against the library copy')
-    print(diff[:6000] + ('\n… diff truncated' if len(diff) > 6000 else '') if diff else '(no differences)')
-    stage(dict(id=sid, action='update', name=name, topic=topic, source='own', origin=origin, staged=TODAY), skill_dir)
+    print(diff[:6000] + ('\n… diff truncated' if len(diff) > 6000 else ''))
+    meta = dict(id=sid, action='update', name=name, topic=topic, source='own', origin=origin, staged=TODAY)
+    if from_copy:
+        meta['from_copy'] = True
+    stage(meta, skill_dir)
+    return True
 
 
 def _cmd_update(args):
@@ -427,6 +439,51 @@ def cmd_discard(args):
     print(f'discarded {args[0]}')
 
 
+def approval_mode(m, scan_exit):
+    """'quick' installs without a question: your own skill (source "own") from your own
+    folder, with a clean scan. Everything else asks y/n: internet and third-party skills,
+    edits that came back from a project copy, and any item the scan found something in."""
+    own = m.get('source') == 'own' and not m.get('from_copy')
+    return 'quick' if own and scan_exit == 0 else 'confirm'
+
+
+def print_short_report(m, staged_skill, scan):
+    """A few lines: what, from where, scan counts and top findings, pre-approved tools, files."""
+    print(f'{m["action"]} {m["name"]} -> library/{m["topic"]}   source: {m["source"]}'
+          + (f'\n  from: {m["origin"]}' if m.get('origin') else ''))
+    if m.get('from_copy'):
+        print('  WARNING: written in a project copy, not in the hub (possibly by a cloud agent). Read the changes.')
+    lines = scan.stdout.splitlines()
+    counts = next((l for l in lines if l.startswith('findings:')), 'findings: unknown')
+    print(f'  scan {counts}')
+    for l in [l for l in lines if l.lstrip().startswith(('[high]', '[medium]'))][:5]:
+        print(f'   {l.strip()[:150]}')
+    if any(l.startswith('pre-approved') for l in lines):
+        # skillscan prints the allowed-tools entries right after this header, before the findings
+        start = next(i for i, l in enumerate(lines) if l.startswith('pre-approved')) + 1
+        tools = []
+        for l in lines[start:]:
+            if not l.startswith('  ') or l.lstrip().startswith('['):
+                break
+            tools.append(l.strip())
+        print('  pre-approved tools: ' + '; '.join(tools)[:200])
+    if m['action'] == 'update':
+        cur = find_skill(m['name'])[1]
+        out = run(['diff', '-rq', '--no-dereference', '-x', '.DS_Store', '-x', '__pycache__', cur, staged_skill], check=False).stdout
+        files = []
+        for l in out.splitlines():
+            mm = re.match(r'^Files (.+) and .+ differ$', l)
+            if mm:
+                files.append('~ ' + os.path.relpath(mm.group(1), cur))
+            elif l.startswith('Only in '):
+                d, f = l[8:].split(': ', 1)
+                files.append(('+ ' if d.startswith(staged_skill) else '- ')
+                             + os.path.relpath(os.path.join(d, f), staged_skill if d.startswith(staged_skill) else cur))
+    else:
+        files = sorted('+ ' + os.path.relpath(os.path.join(dp, f), staged_skill) for dp, _, fs in os.walk(staged_skill) for f in fs)
+    print(f'  files ({len(files)}): ' + (', '.join(files[:8]) + (' …' if len(files) > 8 else '') if files else 'no changes'))
+
+
 def cmd_approve(args):
     if not args:
         die('usage: stack approve <ID>')
@@ -443,25 +500,17 @@ def cmd_approve(args):
     # agent from approving its own staging; it cannot stop a determined one.
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         die('approve only runs in an interactive terminal. Run it yourself, not through an agent.', 3)
-    print(f'{m["action"]} "{m["name"]}" in topic {m["topic"]} from {m["source"]}'
-          + (f'\ncopied from: {m["origin"]}' if m.get('origin') else ''))
-    if m.get('from_copy'):
-        print('WARNING: this change was written in a project copy, not in the hub (possibly by a cloud agent). '
-              'Read the changes before approving.')
-    if m.get('scan_exit', 0) >= 2:
-        print('WARNING: the scan reported HIGH findings for this item.')
     staged_skill = os.path.join(p, 'skill', m['name'])
-    if m['action'] == 'update':
-        cur = find_skill(m['name'])[1]
-        changed = run(['diff', '-rq', '--no-dereference', '-x', '.DS_Store', '-x', '__pycache__', cur, staged_skill], check=False).stdout
-        print('files that change:\n  ' + (changed.strip().replace(cur, '<library>').replace(staged_skill, '<staged>').replace('\n', '\n  ') or '(none)'))
+    scan = scan_folder(staged_skill)  # again now: also catches files changed after staging
+    mode = approval_mode(m, scan.returncode)
+    print_short_report(m, staged_skill, scan)
+    if mode == 'quick':
+        print('Your own skill from your own folder, clean scan: installing.')
     else:
-        print('files: ' + ', '.join(sorted(os.path.relpath(os.path.join(dp, f), staged_skill)
-                                         for dp, _, fs in os.walk(staged_skill) for f in fs)))
-    typed = input(f'Type the skill name ({m["name"]}) to approve, anything else cancels: ').strip()
-    if typed != m['name']:
-        die('cancelled')
-    src = os.path.join(p, 'skill', m['name'])
+        answer = input('Install? [y/N] ').strip().lower()
+        if answer not in ('y', 'yes'):
+            die('cancelled; nothing changed (stack discard to drop it)')
+    src = staged_skill
     dest = os.path.join(LIB, m['topic'], m['name'])
     if m['action'] == 'update':
         topic, cur = find_skill(m['name'])
@@ -851,12 +900,19 @@ EXPORT_MARK = '.stack-export.json'
 HASH_SKIP = {'.DS_Store', '__pycache__', 'node_modules', '.git', EXPORT_MARK}
 
 
-def tree_hash(root):
-    """Content hash of a skill folder: paths, file bytes and link targets; never follows links."""
+def tree_hash(root, strict=False):
+    """Content hash of a skill folder: paths, file bytes and link targets; never follows links.
+    The hub side skips folders that export never copies. strict=True (used on project copies)
+    skips only Finder's .DS_Store and the top-level marker: __pycache__, node_modules or .git
+    planted in a copy can hold code that runs, so they count as an edit."""
     h = hashlib.sha256()
     for dp, dns, fns in os.walk(root, followlinks=False):
-        entries = [n for n in dns + fns if n not in HASH_SKIP]
-        dns[:] = sorted(d for d in dns if d not in HASH_SKIP and not os.path.islink(os.path.join(dp, d)))
+        def skipped(n):
+            if strict:
+                return n == '.DS_Store' or (n == EXPORT_MARK and dp == root)
+            return n in HASH_SKIP
+        entries = [n for n in dns + fns if not skipped(n)]
+        dns[:] = sorted(d for d in dns if not skipped(d) and not os.path.islink(os.path.join(dp, d)))
         for n in sorted(entries):
             p = os.path.join(dp, n)
             if os.path.isdir(p) and not os.path.islink(p):
@@ -921,7 +977,7 @@ def export_status(src, dest):
         rec = json.load(open(os.path.join(dest, EXPORT_MARK))).get('tree_hash')
     except (OSError, ValueError):
         return 'foreign'
-    copy_h, hub_h = tree_hash(dest), tree_hash(src)
+    copy_h, hub_h = tree_hash(dest, strict=True), tree_hash(src)
     if copy_h == hub_h:
         return 'same'
     if copy_h != rec:
@@ -939,9 +995,11 @@ def write_export_mark(dest, skill, topic, src):
 
 
 def cmd_export(args):
-    if len(args) != 1:
-        die('usage: stack export TARGET')
-    tname = args[0]
+    replace = '--replace' in args
+    rest = [a for a in args if a != '--replace']
+    if len(rest) != 1:
+        die('usage: stack export TARGET [--replace]   (--replace rewrites copies that were edited there, dropping those edits)')
+    tname = rest[0]
     root, skills = export_target(tname)
     for s in skills:
         topic, src = find_skill(s)
@@ -950,9 +1008,13 @@ def cmd_export(args):
         if st == 'foreign':
             print(f'skip   {s}: {dest} exists but was not made by stack export (left as is)')
             continue
-        if st in ('edited', 'conflict'):
-            print(f'skip   {s}: the copy there was edited; run `stack import {tname}` first')
+        if st in ('edited', 'conflict') and not replace:
+            print(f'skip   {s}: the copy there was edited; run `stack import {tname}` first '
+                  f'(or `stack export {tname} --replace` to drop those edits)')
             continue
+        if st in ('edited', 'conflict'):
+            print(f'replace {s}: dropping the edits made in the copy')
+            st = 'behind'
         if st == 'same':
             rec = json.load(open(os.path.join(dest, EXPORT_MARK))).get('tree_hash')
             if rec != tree_hash(src):
@@ -1007,9 +1069,14 @@ def _cmd_import(args):
             continue
         if st == 'conflict':
             print(f'WARNING {s}: the hub copy also changed since the export. Approving this replaces those hub changes too; check the diff.')
-        stage_local_update(s, dest, origin=f'export {tname}: {dest}', extra_ignore=(EXPORT_MARK,))
-        staged += 1
-    print(f'\n{staged} edited cop{"y" if staged == 1 else "ies"} staged' if staged else 'No copy was edited there; nothing staged.')
+        hidden = sorted(os.path.relpath(os.path.join(dp, n), dest) for dp, dns, fns in os.walk(dest)
+                        for n in dns + fns if n in ('__pycache__', 'node_modules', '.git'))
+        if hidden:
+            print(f'WARNING {s}: the copy holds folders stack never imports and that can hold code that runs: '
+                  f'{", ".join(hidden)}. Remove them with `stack export {tname} --replace` after this.')
+        if stage_local_update(s, dest, origin=f'project copy in {tname}: {dest}', extra_ignore=(EXPORT_MARK,), from_copy=True):
+            staged += 1
+    print(f'\n{staged} edited cop{"y" if staged == 1 else "ies"} staged' if staged else 'Nothing staged.')
 
 
 def check_exports():

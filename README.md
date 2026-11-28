@@ -34,7 +34,7 @@ Not tracked here, because their apps rewrite them: `skills/superset-*` and `comm
 | Copy skills into a project repo for cloud agents | `stack export ig` (targets are listed under `[exports]` in `stack.toml`), then commit and push the repo |
 | Take back edits someone made to those copies | `stack import ig`, then `stack approve` |
 | See what's waiting | `stack staged` |
-| Install a staged item | `stack approve <ID>`: only in your own terminal; you type the skill name to confirm |
+| Install a staged item | `stack approve <ID>`, only in your own terminal. Your own skill from your own folder with a clean scan installs at once. Internet skills, edits from project copies, and anything with scan findings show a short report and ask y/n |
 | Drop a staged item | `stack discard <ID>` |
 | Move a skill to another topic | `stack mv <name> <topic>` |
 | Retire a skill | `stack archive <name>` |

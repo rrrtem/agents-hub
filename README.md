@@ -76,7 +76,8 @@ Guards (listed under `[guards]` in `stack.toml`): Claude asks before editing the
   ~/.agents/bin/stack links
   ```
 - **Cloud sessions** (Claude Code on the web, Codex cloud):
-  1. Create a fine-grained GitHub token with read-only Contents access to this repo only.
+  1. Create a fine-grained GitHub token with read-only Contents access to this repo only. This link pre-fills the form; set "Only select repositories" to `agents-hub` by hand, since GitHub pre-selects "All repositories": https://github.com/settings/personal-access-tokens/new?name=agents-hub-cloud-read&description=Read-only%20access%20to%20agents-hub%20for%20cloud%20sessions&target_name=rrrtem&expires_in=365&contents=read
+     Keep the token in the cloud environment's secret settings, or save it to the Keychain with `stack secret set AGENTS_HUB_TOKEN`, never in a file or a chat.
   2. Add it as the secret `AGENTS_HUB_TOKEN` in the environment's settings.
   3. Put this in the environment's setup script, listing the skills you want (`topic:texts` or `all` also work):
   ```bash

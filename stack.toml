@@ -327,7 +327,10 @@ claude_deny = [
   "Bash(security find-internet-password:*)",
   "Bash(security dump-keychain:*)",
   "Bash(security export:*)",
-  "Bash(*with-secrets*)",
+  "Bash(with-secrets:*)",
+  "Bash(./with-secrets:*)",
+  "Bash(~/.agents/bin/with-secrets:*)",
+  "Bash(/Users/fixed/.agents/bin/with-secrets:*)",
 ]
 # Removed from the allow list so the permission check sees each call (main way data leaves).
 claude_not_allow = ["Bash(curl:*)"]

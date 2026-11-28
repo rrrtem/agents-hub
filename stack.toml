@@ -124,6 +124,12 @@ verified = "byte-identical"
 topic = "system"
 source = "own"
 
+[skills.writing-substance]
+topic = "texts"
+source = "own"
+verified = "scanned on approval 2026-11-28"
+origin = "/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG/04-tools/skills/writing-substance/"
+
 # ── Skills managed elsewhere (listed so the registry can sort them) ──────
 # claude.ai account skills by Anthropic: Claude only, synced by the account.
 

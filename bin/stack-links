@@ -17,11 +17,12 @@ Usage: stack-links [--dry-run]
 import os, sys, tomllib
 
 HOME = os.path.expanduser('~')
-HUB = os.path.join(HOME, '.agents')
+# STACK_HUB / STACK_CLAUDE_VIEW let tests run against a copy instead of the live hub.
+HUB = os.environ.get('STACK_HUB') or os.path.join(HOME, '.agents')
 LIB = os.path.join(HUB, 'library')
 VIEWS = {
     'codex': os.path.join(HUB, 'skills'),
-    'claude': os.path.join(HOME, '.claude', 'skills'),
+    'claude': os.environ.get('STACK_CLAUDE_VIEW') or os.path.join(HOME, '.claude', 'skills'),
 }
 OWNED_MARKERS = ('/.agents/library/', '/.agents/skills/', '.agents/library/', '.agents/skills/')
 
@@ -31,7 +32,7 @@ def load_config():
     if not os.path.exists(p):
         return {}
     with open(p, 'rb') as f:
-        return tomllib.load(f)
+        return tomllib.load(f)  # a broken manifest stops the run instead of dropping exclusions
 
 
 def library():

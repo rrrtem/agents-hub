@@ -209,12 +209,18 @@ topic = "system"
 names = ["i-have-adhd", "explanatory-output-style", "codex-app-tools", "browser", "chrome", "computer-use",
          "unified-computer-use", "google-drive", "plugin-management", "work-pets"]
 
+[plugins.cowork-plugin-management]
+topic = "dev"
+note = "Synced from claude.ai"
+
 [plugins.superset]
 topic = "dev"
 note = "Managed by the Superset app: ~/.claude/skills/superset and ~/.agents/skills/superset-*; not tracked in git"
 
 # ── MCP servers ──────────────────────────────────────────────────────────
-# where: which tool configs hold it today. Phase 4 generates them from here.
+# targets: the tools that should have it; `stack mcp --apply` writes them.
+# Servers with `env` are skipped until their secrets move to the Keychain.
+# No targets = not managed by stack (app-managed or kept as is).
 
 [mcp.art-mcp]
 topic = "research"
@@ -222,7 +228,7 @@ why = "Search artworks across museum collections for visual references"
 command = "/usr/local/bin/node"
 args = ["/usr/local/lib/node_modules/art-mcp/dist/index.js"]
 version = "npm art-mcp 0.2.1"
-where = ["claude", "codex"]
+targets = ["claude", "codex"]
 
 [mcp.open-museum]
 topic = "research"
@@ -230,7 +236,7 @@ why = "Search open-access museum collections, with citations and clearance recor
 command = "/usr/local/bin/node"
 args = ["/usr/local/lib/node_modules/open-museum-mcp/dist/server.js"]
 version = "npm open-museum-mcp 0.21.0"
-where = ["claude", "codex"]
+targets = ["claude", "codex"]
 
 [mcp.cosmos]
 topic = "research"
@@ -238,13 +244,13 @@ why = "Browse cosmos.so and build moodboards"
 command = "/usr/local/bin/node"
 args = ["/usr/local/lib/node_modules/cosmos-mcp/dist/index.js"]
 version = "npm cosmos-mcp 0.1.0"
-where = ["claude", "codex"]
+targets = ["claude", "codex"]
 
 [mcp.arena]
 topic = "research"
 why = "Read and curate Are.na channels"
 url = "https://mcp.are.na/mcp"
-where = ["claude", "codex"]
+targets = ["claude", "codex"]
 
 [mcp.agentation]
 topic = "design"
@@ -252,14 +258,14 @@ why = "Read and resolve UI annotations left with the Agentation toolbar"
 command = "/usr/local/bin/agentation-mcp"
 args = ["server"]
 version = "npm agentation-mcp 1.2.0 (global install, pinned)"
-where = ["claude"]
+targets = ["claude", "codex"]
 
 [mcp.blender]
 topic = "3d"
 why = "Drive Blender: inspect scenes, run Python, render"
 command = "/Users/fixed/.local/bin/blender-mcp"
 version = "Blender Lab MCP 1.0.3 (local install)"
-where = ["claude", "codex"]
+targets = ["claude", "codex"]
 
 [mcp.resolve-mcp]
 topic = "video"
@@ -267,7 +273,7 @@ why = "Script DaVinci Resolve: projects, timelines, markers, renders"
 command = "/Users/fixed/.local/bin/resolve-mcp"
 version = "PyPI resolve-mcp 0.1.6 (jenkinsm13)"
 env = ["GEMINI_API_KEY"]
-where = ["claude", "claude-desktop"]
+targets = ["claude", "codex", "desktop"]
 
 [mcp.resolve-assistant]
 topic = "video"
@@ -275,21 +281,21 @@ why = "Analyse footage with Gemini and build Resolve timelines from it"
 command = "/Users/fixed/.local/bin/resolve-assistant"
 version = "PyPI resolve-assistant 0.1.5 (jenkinsm13)"
 env = ["GEMINI_API_KEY"]
-where = ["claude", "claude-desktop"]
+targets = ["claude", "codex", "desktop"]
 note = "Key value is still inline in the configs; phase 3 moves it to the Keychain"
 
 [mcp.zapier]
 topic = "system"
 why = "Run Zapier actions"
 url = "https://mcp.zapier.com/api/v1/connect"
-where = ["claude (local scope: /Users/fixed)"]
+note = "Local scope (/Users/fixed) in Claude; needs OAuth there; not managed by stack mcp"
 
 [mcp.node_repl]
 topic = "system"
 why = "Codex app runtime: browser and computer-use bridge (managed by the Codex app)"
-where = ["codex"]
+note = "Managed by the Codex app; not managed by stack mcp"
 
 [mcp.computer-use]
 topic = "system"
 why = "Codex computer use (managed by the Codex app; disabled)"
-where = ["codex"]
+note = "Managed by the Codex app (disabled); not managed by stack mcp"

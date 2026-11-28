@@ -107,7 +107,8 @@ def fmt_date(ts_ms):
     return datetime.datetime.fromtimestamp(ts_ms / 1000).strftime('%Y-%m-%d')
 
 
-CFG = load_toml(os.path.join(HUB, 'stack.toml'), {}) or {}
+with open(os.path.join(HUB, 'stack.toml'), 'rb') as _f:
+    CFG = tomllib.load(_f)  # a broken manifest must stop the run, not produce an empty registry
 TOPICS = CFG.get('topics', [])
 CLAUDE_JSON = load_json(os.path.join(HOME, '.claude.json'), {}) or {}
 USAGE = CLAUDE_JSON.get('skillUsage', {}) or {}
@@ -274,6 +275,9 @@ def codex_plugins(use_cli):
                 m = re.match(r'^(\S+)@(\S+)\s+installed, (enabled|disabled)\s+(\S+)\s+(\S+)', line)
                 if m:
                     name, mkt, state, ver, loc = m.groups()
+                    if name in out:
+                        warn('info', f'Codex has <b>{html.escape(name)}</b> from two marketplaces ({html.escape(out[name]["marketplace"])} and {html.escape(mkt)}).')
+                        name = f'{name} ({mkt})'
                     out[name] = dict(marketplace=mkt, enabled=state == 'enabled', version=ver, loc=loc)
         except Exception as e:
             warn('info', f'Could not run the Codex plugin list ({html.escape(type(e).__name__)}); Codex plugins come from config.toml only.')
@@ -403,6 +407,12 @@ def collect_mcp(plugin_mcp):
             topic = 'unsorted'
         r.update(topic=topic, why=meta.get('why', f'From the {r["plugin"]} plugin' if r.get('plugin') else ''),
                  version=meta.get('version', ''), note=meta.get('note', ''), secrets=sorted(r['secrets']))
+        targets = meta.get('targets')
+        if targets is not None:
+            missing = [t for t in targets if t not in r['tools']]
+            if missing:
+                why_missing = ' (waits for the Keychain step)' if meta.get('env') else '; run <code>stack mcp --apply</code>'
+                warn('info', f'MCP <b>{html.escape(name)}</b> should also be in {", ".join(missing)}{why_missing}.')
         out.append(r)
     for name in cfg_mcp:
         if name not in rows:

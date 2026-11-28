@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""stack: manage the AI stack hub (~/.agents) shared by Claude Code and Codex.
+
+  stack ls                         tree of skills, plugins and MCP servers by topic
+  stack add <source> --topic T     stage a new skill in quarantine (scan + report); nothing is installed
+        [--name N] [--path SUBDIR]   source: owner/repo, a GitHub URL, or a local folder
+  stack update [NAME ...]          stage newer upstream versions of pinned GitHub skills; nothing is applied
+  stack staged                     list staged items waiting for approval
+  stack approve <ID>               install a staged item (interactive terminal only; you type its name)
+  stack discard <ID>               delete a staged item
+  stack mv <NAME> <TOPIC>          move a library skill to another topic
+  stack archive <NAME>             pack a skill into _archive/<topic>/ and remove it from both tools
+  stack restore <NAME>             bring back the newest archived copy of a skill
+  stack mcp [--apply]              compare MCP configs with stack.toml targets; --apply writes them
+  stack check                      tamper and drift check; rebuilds registry.html
+  stack scan <FOLDER>              strict scan of any folder
+  stack links | registry           regenerate link views | registry page
+
+Environment: STACK_HUB and STACK_CLAUDE_VIEW override the hub and the Claude view (used for tests).
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tomllib
+
+HOME = os.path.expanduser('~')
+HUB = os.environ.get('STACK_HUB') or os.path.join(HOME, '.agents')
+LIB = os.path.join(HUB, 'library')
+ARC = os.path.join(HUB, '_archive')
+QUAR = os.path.join(HUB, '.quarantine')
+BIN = os.path.dirname(os.path.realpath(__file__))
+MANIFEST = os.path.join(HUB, 'stack.toml')
+CLAUDE_VIEW = os.environ.get('STACK_CLAUDE_VIEW') or os.path.join(HOME, '.claude', 'skills')
+CODEX_CLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+DESKTOP_CFG = os.path.join(HOME, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+TODAY = datetime.date.today().isoformat()
+ENV = dict(os.environ, STACK_HUB=HUB, STACK_CLAUDE_VIEW=CLAUDE_VIEW)
+
+
+def die(msg, code=1):
+    print(f'stack: {msg}', file=sys.stderr)
+    sys.exit(code)
+
+
+def run(cmd, cwd=None, check=True, capture=True):
+    r = subprocess.run(cmd, cwd=cwd, env=ENV, capture_output=capture, text=True)
+    if check and r.returncode != 0:
+        die(f'{" ".join(cmd)} failed:\n{(r.stderr or r.stdout or "").strip()[-800:]}')
+    return r
+
+
+def git(*args, check=True):
+    return run(['git', '-C', HUB, *args], check=check).stdout.strip()
+
+
+def commit(msg):
+    git('add', '-A')
+    if git('status', '--porcelain'):
+        git('commit', '-q', '-m', msg)
+        print(f'committed: {msg}')
+
+
+def manifest():
+    with open(MANIFEST, 'rb') as f:
+        return tomllib.load(f)
+
+
+def topics():
+    return manifest().get('topics', [])
+
+
+# ── stack.toml text edits (keep comments; validate before replacing) ─────
+
+def _block_re(section, name):
+    return re.compile(rf'^\[{section}\.{re.escape(name)}\]\n(?:(?!^\[).*\n?)*', re.M)
+
+
+def write_manifest(text):
+    tomllib.loads(text)  # refuse to write a manifest that does not parse
+    tmp = MANIFEST + '.tmp'
+    with open(tmp, 'w') as f:
+        f.write(text)
+    os.replace(tmp, MANIFEST)
+
+
+def get_block(section, name):
+    m = _block_re(section, name).search(open(MANIFEST).read())
+    return m.group(0) if m else None
+
+
+def set_block(section, name, fields, before_marker='# ── Skills managed elsewhere'):
+    text = open(MANIFEST).read()
+    body = f'[{section}.{name}]\n' + ''.join(f'{k} = {json.dumps(v, ensure_ascii=False)}\n' for k, v in fields.items()) + '\n'
+    rx = _block_re(section, name)
+    if rx.search(text):
+        text = rx.sub(lambda _: body, text, count=1)
+    elif before_marker in text:
+        text = text.replace(before_marker, body + before_marker, 1)
+    else:
+        text = text.rstrip('\n') + '\n\n' + body
+    write_manifest(text)
+
+
+def remove_block(section, name):
+    text = open(MANIFEST).read()
+    write_manifest(_block_re(section, name).sub('', text, count=1))
+
+
+def set_field(section, name, key, value):
+    block = get_block(section, name)
+    if block is None:
+        die(f'no [{section}.{name}] in stack.toml')
+    line = f'{key} = {json.dumps(value, ensure_ascii=False)}'
+    new = re.sub(rf'^{re.escape(key)}\s*=.*$', line, block, count=1, flags=re.M) if re.search(rf'^{re.escape(key)}\s*=', block, re.M) \
+        else block.rstrip('\n') + '\n' + line + '\n\n'
+    write_manifest(open(MANIFEST).read().replace(block, new, 1))
+
+
+# ── library helpers ──────────────────────────────────────────────────────
+
+def find_skill(name):
+    for t in sorted(os.listdir(LIB)):
+        p = os.path.join(LIB, t, name)
+        if os.path.isfile(os.path.join(p, 'SKILL.md')):
+            return t, p
+    return None, None
+
+
+def links():
+    run([sys.executable, os.path.join(BIN, 'stack-links')], capture=False)
+
+
+def registry(fast=False):
+    if os.environ.get('STACK_HUB'):
+        return  # the registry always reads the live tools; skip it for test hubs
+    cmd = [sys.executable, os.path.join(BIN, 'stack-registry')] + (['--no-codex-cli'] if fast else [])
+    run(cmd, capture=False, check=False)
+
+
+def scan_folder(path):
+    return run([sys.executable, os.path.join(BIN, 'skillscan.py'), path], check=False)
+
+
+def frontmatter_name(skill_md):
+    text = open(skill_md, encoding='utf-8', errors='replace').read()
+    m = re.match(r'^---\s*\n(.*?)\n---', text, re.S)
+    n = re.search(r'^name:\s*["\']?([A-Za-z0-9._-]+)', m.group(1), re.M) if m else None
+    return n.group(1) if n else None
+
+
+# ── ls ───────────────────────────────────────────────────────────────────
+
+def cmd_ls(_args):
+    cfg = manifest()
+    by = {t: {'skills': [], 'plugins': [], 'mcp': []} for t in cfg.get('topics', [])}
+    for t in sorted(os.listdir(LIB)):
+        for n in sorted(os.listdir(os.path.join(LIB, t))) if os.path.isdir(os.path.join(LIB, t)) else []:
+            if os.path.isfile(os.path.join(LIB, t, n, 'SKILL.md')):
+                tools = ('C' if os.path.exists(os.path.join(CLAUDE_VIEW, n)) or n in cfg.get('views', {}).get('claude_exclude', []) else '-') + \
+                        ('X' if os.path.exists(os.path.join(HUB, 'skills', n)) else '-')
+                by.setdefault(t, {'skills': [], 'plugins': [], 'mcp': []})['skills'].append(f'{n} [{tools}]')
+    for n, p in cfg.get('plugins', {}).items():
+        label = ', '.join(p['names']) if 'names' in p else n
+        by.setdefault(p.get('topic', 'unsorted'), {'skills': [], 'plugins': [], 'mcp': []})['plugins'].append(label)
+    for n, m in cfg.get('mcp', {}).items():
+        by.setdefault(m.get('topic', 'unsorted'), {'skills': [], 'plugins': [], 'mcp': []})['mcp'].append(n)
+    for t, d in by.items():
+        if not any(d.values()):
+            continue
+        print(f'\n{t}')
+        for kind in ('skills', 'plugins', 'mcp'):
+            if d[kind]:
+                print(f'  {kind:8} {"; ".join(d[kind])}')
+    print('\n[C-] Claude only, [-X] Codex only, [CX] both. Full view: open ~/.agents/registry.html')
+
+
+# ── add / update (staging) ───────────────────────────────────────────────
+
+def parse_source(src):
+    m = re.match(r'^(?:https://github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$', src)
+    if m and not os.path.exists(src):
+        return 'github', f'{m.group(1)}/{m.group(2)}'
+    if os.path.isdir(os.path.expanduser(src)):
+        return 'local', os.path.abspath(os.path.expanduser(src))
+    die(f'source not understood: {src} (use owner/repo, a GitHub URL, or a local folder)')
+
+
+def clone(repo, dest):
+    run(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=never', 'clone', '--quiet', '--depth', '1',
+         '--no-recurse-submodules', f'https://github.com/{repo}.git', dest])
+    return git_at(dest, 'rev-parse', 'HEAD')
+
+
+def git_at(path, *args):
+    return run(['git', '-C', path, *args]).stdout.strip()
+
+
+def copy_skill(src_dir, dest):
+    shutil.copytree(src_dir, dest, symlinks=True, ignore=shutil.ignore_patterns('.git', '.DS_Store', '__pycache__'))
+
+
+def stage(meta, skill_dir):
+    print(f'\nstaged {meta["action"]} of "{meta["name"]}" (topic {meta["topic"]}) as {meta["id"]}')
+    print(f'source: {meta["source"]}')
+    r = scan_folder(skill_dir)
+    print(r.stdout.rstrip())
+    meta['scan_exit'] = r.returncode
+    with open(os.path.join(QUAR, meta['id'], 'meta.json'), 'w') as f:
+        json.dump(meta, f, indent=1)
+    print(f'\nReview the files in {skill_dir}')
+    print(f'To install, run in your own terminal:  stack approve {meta["id"]}')
+    print(f'To drop it:                            stack discard {meta["id"]}')
+
+
+def cmd_add(args):
+    if not args or '--topic' not in args:
+        die('usage: stack add <source> --topic T [--name N] [--path SUBDIR]')
+    src = args[0]
+    topic = args[args.index('--topic') + 1]
+    if topic not in topics():
+        die(f'unknown topic "{topic}"; topics: {", ".join(topics())}')
+    sub = args[args.index('--path') + 1] if '--path' in args else ''
+    kind, ref = parse_source(src)
+    sid = f'{datetime.datetime.now():%Y%m%d-%H%M%S}-add'
+    work = os.path.join(QUAR, sid)
+    os.makedirs(work)
+    if kind == 'github':
+        commit_sha = clone(ref, os.path.join(work, 'repo'))
+        base = os.path.join(work, 'repo', sub)
+        source = f'github:{ref}' + (f'/{sub.strip("/")}' if sub else '') + f'@{commit_sha[:10]}'
+    else:
+        base = os.path.join(ref, sub)
+        source = f'local:{ref}'
+    if not os.path.isfile(os.path.join(base, 'SKILL.md')):
+        shutil.rmtree(work)
+        die(f'no SKILL.md in {base}; pass --path to the skill folder inside the repo')
+    name = args[args.index('--name') + 1] if '--name' in args else (frontmatter_name(os.path.join(base, 'SKILL.md')) or os.path.basename(base.rstrip('/')))
+    if find_skill(name)[0]:
+        shutil.rmtree(work)
+        die(f'a skill named "{name}" already exists; use stack update or pick --name')
+    skill_dir = os.path.join(work, 'skill', name)
+    copy_skill(base, skill_dir)
+    shutil.rmtree(os.path.join(work, 'repo'), ignore_errors=True)
+    stage(dict(id=sid, action='add', name=name, topic=topic, source=source, staged=TODAY), skill_dir)
+
+
+def cmd_update(args):
+    cfg = manifest()
+    names = args or [n for n, s in cfg.get('skills', {}).items() if str(s.get('source', '')).startswith('github:') and '@' in s['source']]
+    staged_any = False
+    for name in names:
+        s = cfg.get('skills', {}).get(name, {})
+        m = re.match(r'^github:([^/]+/[^/@]+)(?:/([^@]+))?@([0-9a-f]+)$', str(s.get('source', '')))
+        if not m:
+            print(f'{name}: not a pinned GitHub skill, skipped')
+            continue
+        repo, sub, pinned = m.group(1), m.group(2) or '', m.group(3)
+        sid = f'{datetime.datetime.now():%Y%m%d-%H%M%S}-update-{name}'
+        work = os.path.join(QUAR, sid)
+        os.makedirs(work)
+        head = clone(repo, os.path.join(work, 'repo'))
+        if head.startswith(pinned):
+            print(f'{name}: up to date ({pinned})')
+            shutil.rmtree(work)
+            continue
+        base = os.path.join(work, 'repo', sub)
+        if not os.path.isfile(os.path.join(base, 'SKILL.md')):
+            print(f'{name}: upstream no longer has {sub or "SKILL.md at the root"}; nothing staged')
+            shutil.rmtree(work)
+            continue
+        skill_dir = os.path.join(work, 'skill', name)
+        copy_skill(base, skill_dir)
+        shutil.rmtree(os.path.join(work, 'repo'), ignore_errors=True)
+        topic, cur = find_skill(name)
+        print(f'\n{name}: {pinned} -> {head[:10]}')
+        diff = run(['diff', '-ru', '-x', '.DS_Store', cur, skill_dir], check=False).stdout
+        print(diff[:4000] + ('\n… diff truncated' if len(diff) > 4000 else ''))
+        stage(dict(id=sid, action='update', name=name, topic=topic,
+                   source=f'github:{repo}' + (f'/{sub}' if sub else '') + f'@{head[:10]}', staged=TODAY), skill_dir)
+        staged_any = True
+    if not staged_any:
+        print('nothing staged')
+
+
+def cmd_staged(_args):
+    if not os.path.isdir(QUAR):
+        print('nothing staged')
+        return
+    items = sorted(d for d in os.listdir(QUAR) if os.path.isfile(os.path.join(QUAR, d, 'meta.json')))
+    for d in items:
+        m = json.load(open(os.path.join(QUAR, d, 'meta.json')))
+        print(f'{d}  {m["action"]:6} {m["name"]:28} {m["topic"]:10} scan={["clean", "medium", "HIGH"][min(m.get("scan_exit", 0), 2)]}  {m["source"]}')
+    if not items:
+        print('nothing staged')
+
+
+def cmd_discard(args):
+    if not args:
+        die('usage: stack discard <ID>')
+    p = os.path.join(QUAR, args[0])
+    if not os.path.isfile(os.path.join(p, 'meta.json')):
+        die(f'no staged item {args[0]}')
+    shutil.rmtree(p)
+    print(f'discarded {args[0]}')
+
+
+def cmd_approve(args):
+    if not args:
+        die('usage: stack approve <ID>')
+    p = os.path.join(QUAR, args[0])
+    if not os.path.isfile(os.path.join(p, 'meta.json')):
+        die(f'no staged item {args[0]}')
+    m = json.load(open(os.path.join(p, 'meta.json')))
+    # The approval gate: it must be a person at a real terminal. This deters an
+    # agent from approving its own staging; it cannot stop a determined one.
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        die('approve only runs in an interactive terminal. Run it yourself, not through an agent.', 3)
+    print(f'{m["action"]} "{m["name"]}" in topic {m["topic"]} from {m["source"]}')
+    if m.get('scan_exit', 0) >= 2:
+        print('WARNING: the scan reported HIGH findings for this item.')
+    typed = input(f'Type the skill name ({m["name"]}) to approve, anything else cancels: ').strip()
+    if typed != m['name']:
+        die('cancelled')
+    src = os.path.join(p, 'skill', m['name'])
+    dest = os.path.join(LIB, m['topic'], m['name'])
+    if m['action'] == 'update':
+        topic, cur = find_skill(m['name'])
+        _archive_dir(cur, topic, f'{m["name"]}-{TODAY}-before-update')
+        shutil.rmtree(cur)
+        dest = os.path.join(LIB, topic, m['name'])
+        shutil.move(src, dest)
+        set_field('skills', m['name'], 'source', m['source'])
+        set_field('skills', m['name'], 'verified', f'scanned on approval {TODAY}')
+    else:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.move(src, dest)
+        set_block('skills', m['name'], dict(topic=m['topic'], source=m['source'], verified=f'scanned on approval {TODAY}'))
+    shutil.rmtree(p)
+    links()
+    commit(f'stack: {m["action"]} {m["name"]} ({m["source"]})')
+    registry(fast=True)
+
+
+# ── mv / archive / restore ───────────────────────────────────────────────
+
+def _archive_dir(path, topic, stem):
+    out = os.path.join(ARC, topic, f'{stem}.tgz')
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    expected = sum(len(f) + len(d) for _, d, f in os.walk(path)) + 1
+    with tarfile.open(out, 'w:gz') as t:
+        t.add(path, arcname=os.path.basename(path))
+    with tarfile.open(out, 'r:gz') as t:
+        got = len(t.getmembers())
+    if got != expected:
+        os.remove(out)
+        die(f'archive check failed for {path}: {got} entries, expected {expected}; nothing removed')
+    return out
+
+
+def cmd_mv(args):
+    if len(args) != 2:
+        die('usage: stack mv <NAME> <TOPIC>')
+    name, new = args
+    if new not in topics():
+        die(f'unknown topic "{new}"; add it to topics in stack.toml first')
+    old, path = find_skill(name)
+    if not old:
+        die(f'no library skill "{name}"')
+    if old == new:
+        print('already there')
+        return
+    os.makedirs(os.path.join(LIB, new), exist_ok=True)
+    os.rename(path, os.path.join(LIB, new, name))
+    if get_block('skills', name):
+        set_field('skills', name, 'topic', new)
+    links()
+    commit(f'stack: move {name} from {old} to {new}')
+    registry(fast=True)
+
+
+def cmd_archive(args):
+    if len(args) != 1:
+        die('usage: stack archive <NAME>')
+    name = args[0]
+    topic, path = find_skill(name)
+    if not topic:
+        die(f'no library skill "{name}"')
+    out = _archive_dir(path, topic, f'{name}-{TODAY}')
+    block = get_block('skills', name)
+    if block:
+        with open(out[:-4] + '.toml', 'w') as f:
+            f.write(block)
+        remove_block('skills', name)
+    if os.path.islink(path):
+        os.unlink(path)
+    else:
+        shutil.rmtree(path)
+    links()
+    commit(f'stack: archive {name}')
+    print(f'archived to {out.replace(HOME, "~")}; restore with: stack restore {name}')
+    registry(fast=True)
+
+
+def cmd_restore(args):
+    if len(args) != 1:
+        die('usage: stack restore <NAME>')
+    name = args[0]
+    if find_skill(name)[0]:
+        die(f'"{name}" is already in the library')
+    cands = []
+    for topic in os.listdir(ARC) if os.path.isdir(ARC) else []:
+        for f in os.listdir(os.path.join(ARC, topic)) if os.path.isdir(os.path.join(ARC, topic)) else []:
+            if re.match(rf'^{re.escape(name)}-\d{{4}}-\d\d-\d\d(-before-update)?\.tgz$', f):
+                cands.append((f, topic))
+    if not cands:
+        die(f'no archived copy of "{name}"')
+    f, topic = sorted(cands)[-1]
+    tgz = os.path.join(ARC, topic, f)
+    with tarfile.open(tgz, 'r:gz') as t:
+        roots = {m.name.split('/')[0] for m in t.getmembers()}
+        if len(roots) != 1:
+            die(f'{f} does not hold a single skill folder')
+        t.extractall(os.path.join(LIB, topic), filter='data')
+    root = roots.pop()
+    if root != name:
+        os.rename(os.path.join(LIB, topic, root), os.path.join(LIB, topic, name))
+    meta = tgz[:-4] + '.toml'
+    if os.path.exists(meta):
+        fields = tomllib.loads(open(meta).read())['skills'][name]
+        fields['topic'] = topic
+        set_block('skills', name, fields)
+    else:
+        set_block('skills', name, dict(topic=topic, source='restored from archive', note=f'from {f}'))
+    links()
+    commit(f'stack: restore {name} from {f}')
+    print(f'restored {name} into library/{topic}')
+    registry(fast=True)
+
+
+# ── mcp ──────────────────────────────────────────────────────────────────
+
+def codex_cli():
+    return CODEX_CLI if os.path.exists(CODEX_CLI) else 'codex'
+
+
+def current_mcp():
+    cj = json.load(open(os.path.join(HOME, '.claude.json')))
+    claude = cj.get('mcpServers', {}) or {}
+    with open(os.path.join(HOME, '.codex', 'config.toml'), 'rb') as f:
+        codex = tomllib.load(f).get('mcp_servers', {}) or {}
+    desktop = (json.load(open(DESKTOP_CFG)) if os.path.exists(DESKTOP_CFG) else {}).get('mcpServers', {}) or {}
+    return dict(claude=claude, codex=codex, desktop=desktop)
+
+
+def norm(d):
+    if not d:
+        return None
+    if d.get('url'):
+        return ('url', d['url'])
+    return ('cmd', d.get('command'), tuple(d.get('args', []) or []))
+
+
+def cmd_mcp(args):
+    apply = '--apply' in args
+    cfg = manifest().get('mcp', {})
+    cur = current_mcp()
+    plan = []
+    for name, m in cfg.items():
+        targets = m.get('targets')
+        if targets is None:
+            continue  # not managed by stack (app-managed or kept as is)
+        want = ('url', m['url']) if m.get('url') else ('cmd', m.get('command'), tuple(m.get('args', [])))
+        for tool in targets:
+            have = norm(cur[tool].get(name))
+            if m.get('env'):
+                if have is None:
+                    plan.append((name, tool, 'skip', f'needs {", ".join(m["env"])}; waits for the Keychain step'))
+                continue
+            if have == want:
+                continue
+            plan.append((name, tool, 'add' if have is None else 'update', m))
+    managed = {n for n, m in cfg.items() if m.get('targets') is not None}
+    for tool, servers in cur.items():
+        for n in servers:
+            if n not in cfg:
+                print(f'note: {tool} has MCP server "{n}", which stack.toml does not list')
+            elif n not in managed:
+                pass
+            elif tool not in cfg[n]['targets']:
+                print(f'note: {tool} has "{n}", but stack.toml does not target {tool} for it (left as is)')
+    if not plan:
+        print('MCP configs match stack.toml targets.')
+        return
+    for name, tool, op, m in plan:
+        print(f'{op:6} {name:20} -> {tool}' + (f'  ({m})' if op == 'skip' else ''))
+    todo = [p for p in plan if p[2] in ('add', 'update')]
+    if not apply:
+        if todo:
+            print('\ndry run; rerun with --apply to write these')
+        return
+    if any(t == 'codex' for _, t, _, _ in todo):
+        bk = os.path.join(QUAR, 'backups')
+        os.makedirs(bk, exist_ok=True)
+        shutil.copy2(os.path.join(HOME, '.codex', 'config.toml'), os.path.join(bk, f'codex-config-{datetime.datetime.now():%Y%m%d-%H%M%S}.toml'))
+    for name, tool, op, m in todo:
+        if tool == 'claude':
+            if op == 'update':
+                run(['claude', 'mcp', 'remove', name, '-s', 'user'])
+            spec = {'type': 'http', 'url': m['url']} if m.get('url') else {'type': 'stdio', 'command': m['command'], 'args': m.get('args', [])}
+            run(['claude', 'mcp', 'add-json', name, json.dumps(spec), '-s', 'user'])
+        elif tool == 'codex':
+            if op == 'update':
+                run([codex_cli(), 'mcp', 'remove', name])
+            cmd = [codex_cli(), 'mcp', 'add', name] + (['--url', m['url']] if m.get('url') else ['--', m['command'], *m.get('args', [])])
+            run(cmd)
+        elif tool == 'desktop':
+            d = json.load(open(DESKTOP_CFG))
+            shutil.copy2(DESKTOP_CFG, DESKTOP_CFG + f'.bak-{datetime.datetime.now():%Y%m%d-%H%M%S}')
+            d.setdefault('mcpServers', {})[name] = {'url': m['url']} if m.get('url') else {'command': m['command'], 'args': m.get('args', [])}
+            tmp = DESKTOP_CFG + '.tmp'
+            json.dump(d, open(tmp, 'w'), indent=2)
+            os.replace(tmp, DESKTOP_CFG)
+        print(f'done   {op} {name} -> {tool}')
+    print('Restart the affected apps to load the change.')
+
+
+# ── check ────────────────────────────────────────────────────────────────
+
+def cmd_check(args):
+    problems = 0
+    try:
+        manifest()
+    except Exception as e:
+        print(f'PROBLEM stack.toml does not parse: {e}')
+        return 2
+    r = run([sys.executable, os.path.join(BIN, 'stack-links'), '--dry-run'], check=False)
+    last = (r.stdout.strip().splitlines() or [''])[-1]
+    if r.returncode != 0 or not last.startswith('would change 0'):
+        problems += 1
+        print(f'PROBLEM link views are out of date or blocked:\n{r.stdout}{r.stderr}')
+    status = run(['git', '-C', HUB, 'status', '--porcelain'], check=False).stdout.rstrip('\n')  # keep the leading status column
+    if status:
+        problems += 1
+        print('PROBLEM uncommitted changes in the hub (review before committing):')
+        print('  ' + status.replace('\n', '\n  '))
+        changed_skills = set()
+        for line in status.splitlines():
+            path = line[3:].split(' -> ')[-1].strip('"')
+            parts = path.split('/')
+            if parts[0] == 'library' and len(parts) >= 3:
+                changed_skills.add(os.path.join(LIB, parts[1], parts[2]))
+        for d in sorted(changed_skills):
+            if os.path.isdir(d):
+                print(f'\nscan of changed skill {d.replace(HOME, "~")}:')
+                print(scan_folder(d).stdout.rstrip())
+    staged = [d for d in os.listdir(QUAR) if os.path.isfile(os.path.join(QUAR, d, 'meta.json'))] if os.path.isdir(QUAR) else []
+    if staged:
+        print(f'note: {len(staged)} item(s) staged and waiting for approval (stack staged)')
+    if '--no-registry' not in args:
+        registry(fast='--fast' in args)
+    print('OK' if not problems else f'{problems} problem(s)')
+    return 1 if problems else 0
+
+
+COMMANDS = dict(ls=cmd_ls, add=cmd_add, update=cmd_update, staged=cmd_staged, approve=cmd_approve, discard=cmd_discard,
+                mv=cmd_mv, archive=cmd_archive, restore=cmd_restore, mcp=cmd_mcp, check=cmd_check)
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help', 'help'):
+        print(__doc__)
+        return
+    c, args = sys.argv[1], sys.argv[2:]
+    if c == 'scan':
+        if not args:
+            die('usage: stack scan <FOLDER>')
+        sys.exit(subprocess.call([sys.executable, os.path.join(BIN, 'skillscan.py'), *args]))
+    if c == 'links':
+        sys.exit(subprocess.call([sys.executable, os.path.join(BIN, 'stack-links'), *args], env=ENV))
+    if c == 'registry':
+        sys.exit(subprocess.call([sys.executable, os.path.join(BIN, 'stack-registry'), *args]))
+    if c not in COMMANDS:
+        die(f'unknown command "{c}"; see stack --help')
+    sys.exit(COMMANDS[c](args) or 0)
+
+
+if __name__ == '__main__':
+    main()

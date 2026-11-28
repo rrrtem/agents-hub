@@ -8,7 +8,7 @@
   stack update [NAME ...]          stage newer upstream versions of pinned GitHub skills; nothing is applied
   stack update NAME --from FOLDER  stage a new version of a library skill from a local folder (hub stays master)
   stack save [NAME ...] [-m MSG]   after editing a skill in the library: scan, commit, export its copies
-                                   (a skill the scan finds something in is saved only in your terminal)
+                                   (new, third-party or flagged skills: only in your own terminal)
   stack export TARGET              copy the skills listed under [exports.TARGET] into that project
   stack import TARGET              stage edits someone made to those copies, for approval
   stack staged                     list staged items waiting for approval
@@ -1164,6 +1164,16 @@ def cmd_save(args):
         other = find_skill(name)[0]
         if other and other != topic:
             die(f'a skill named {name} already exists in {other}; pick another name')
+        for dp, dns, fns in os.walk(d, followlinks=False):
+            for n in dns + fns:
+                lp = os.path.join(dp, n)
+                if os.path.islink(lp) and not inside(lp, d):
+                    die(f'{name}: {safe_text(os.path.relpath(lp, d))} links outside the skill folder; refusing to save')
+        entry = cfg.get('skills', {}).get(name)
+        if entry is None:
+            needs_person.append(f'{name} (new skill)')
+        elif entry.get('source') != 'own':
+            needs_person.append(f'{name} (source {entry.get("source")}, not your own)')
         scan = scan_folder(d)
         lines = [safe_text(l) for l in scan.stdout.splitlines()]
         counts = next((l for l in lines if l.startswith('findings:')), 'findings: unknown')
@@ -1174,18 +1184,21 @@ def cmd_save(args):
         if len(paths) > REPORT_MAX_FILES:
             print(f'    … {len(paths) - REPORT_MAX_FILES} more')
         if scan.returncode:
-            needs_person.append(name)
+            needs_person.append(f'{name} (scan findings)')
             for l in [l for l in lines if l.lstrip().startswith(('[high]', '[medium]'))][:5]:
                 print(f'     {l.strip()[:150]}')
         if name not in cfg.get('skills', {}):
             new_skills.append((topic, name))
         names.append((topic, name))
     if needs_person:
-        # Same gate as approve: a skill the scan found something in is saved only by a person.
+        # Same gate as approve. Without a person at the terminal, save only commits your own
+        # existing skills with a clean scan; a new or third-party skill dropped into the library
+        # by hand must not get past quarantine that way.
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            die(f'the scan found something in {", ".join(needs_person)}; only you can save that, in your own terminal '
-                f'(stack save {" ".join(needs_person)})', 3)
-        if input('Save anyway? [y/N] ').strip().lower() not in ('y', 'yes'):
+            die(f'only you can save these, in your own terminal: {"; ".join(needs_person)}. '
+                f'Run: stack save {" ".join(n for _, n in names)}', 3)
+        print('Needs your OK: ' + '; '.join(needs_person))
+        if input('Save? [y/N] ').strip().lower() not in ('y', 'yes'):
             die('cancelled; nothing saved')
     for topic, name in new_skills:
         set_block('skills', name, dict(topic=topic, source='own', verified=f'saved with stack save {TODAY}'))

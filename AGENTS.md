@@ -29,8 +29,8 @@ The user writes in Russian. Always respond and work in English — thinking, too
 - **Old copies:** `RRRTEM IG/04-tools/skills/` held the IG text skills until 2026-11-28 and is now outdated. Skills uploaded to the claude.ai account are copies too.
 - **When you finish changing a master skill,** run `stack save <skill> -m "<skill>: <what changed>"`:
   - It scans the skill, commits only that skill's folder, and exports it to every enabled target that lists it. It also reminds about paused targets and claude.ai copies.
-  - If the scan finds something, only the user can save it, in their own terminal. Tell them; never work around it.
-  - A skill folder created by hand in the library is added to `stack.toml` and linked on its first save. Retire a skill with `stack archive`, never by deleting its folder.
+  - Agents can save only the user's own existing skills (source "own") with a clean scan. A new skill, a third-party skill or a skill with scan findings is saved only by the user, in their own terminal. Tell them; never work around it.
+  - A new skill folder created by hand in the library is added to `stack.toml` and linked when the user saves it. Retire a skill with `stack archive`, never by deleting its folder.
   - After an export, commit and push that project's repo. If the skill is also on claude.ai, tell the user to re-upload it there.
 - **If a copy was edited anyway,** for example by a cloud agent, don't carry the change over by hand. `stack import <target>` stages it, and the user approves it into the master with `stack approve`. A cloud agent that can't reach the hub should describe the change to the user instead of editing the copy.
 - **Export to `ig` is paused** (`enabled = false`): service work is in progress in the IG project. Write nothing into the IG project and don't re-enable the export; only the user does that.

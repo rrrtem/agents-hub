@@ -9,6 +9,8 @@
   stack update NAME --from FOLDER  stage a new version of a library skill from a local folder (hub stays master)
   stack save [NAME ...] [-m MSG]   after editing a skill in the library: scan, commit, export its copies
                                    (new, third-party or flagged skills: only in your own terminal)
+  stack push                       back the hub up to its private GitHub repo now (also automatic after
+                                   each stack commit; push only, never pulls)
   stack export TARGET              copy the skills listed under [exports.TARGET] into that project
   stack import TARGET              stage edits someone made to those copies, for approval
   stack staged                     list staged items waiting for approval
@@ -75,6 +77,66 @@ def commit(msg):
     if git('status', '--porcelain'):
         git('commit', '-q', '-m', msg)
         print(f'committed: {msg}')
+        push_mirror()
+
+
+# ── GitHub backup (push only) ────────────────────────────────────────────
+#
+# The hub's remote is a private GitHub repo used as a backup and as the source for
+# cloud sessions. It is push-only: its fetch URL is a dead placeholder, so `git pull`
+# fails. Anything coming in from outside goes through quarantine and `stack approve`,
+# never through a pull. Pushes never force.
+
+MIRROR = 'origin'
+NO_PULL_URL = 'no-pull://push-only'
+
+
+def mirror_pushurl():
+    return run(['git', '-C', HUB, 'config', '--get', f'remote.{MIRROR}.pushurl'], check=False).stdout.strip()
+
+
+def push_mirror(quiet=False):
+    """Push the current branch to the GitHub backup. Never fails the calling command."""
+    if os.environ.get('STACK_HUB') or not mirror_pushurl():
+        return True  # test hubs (copies of this one) must never push
+    branch = git('branch', '--show-current')
+    try:
+        r = subprocess.run(['git', '-C', HUB, 'push', '-q', MIRROR, f'{branch}:{branch}'],
+                           env=ENV, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        print('note: backup push timed out; `stack push` retries')
+        return False
+    if r.returncode != 0:
+        last = (r.stderr.strip().splitlines() or ['unknown error'])[-1]
+        print(f'note: backup push failed ({safe_text(last)}); `stack push` retries')
+        return False
+    if not quiet:
+        print('backed up to GitHub')
+    return True
+
+
+def cmd_push(_args):
+    if not mirror_pushurl():
+        die('no GitHub backup is set up for the hub')
+    sys.exit(0 if push_mirror() else 1)
+
+
+def check_mirror():
+    url = run(['git', '-C', HUB, 'config', '--get', f'remote.{MIRROR}.url'], check=False).stdout.strip()
+    if not url and not mirror_pushurl():
+        print('note: the hub has no GitHub backup')
+        return 0
+    problems = 0
+    if url != NO_PULL_URL:
+        problems += 1
+        print(f'PROBLEM the hub remote can be pulled from ({safe_text(url)}); it must stay push-only: '
+              f'git -C ~/.agents remote set-url {MIRROR} {NO_PULL_URL}')
+    branch = git('branch', '--show-current')
+    r = run(['git', '-C', HUB, 'rev-list', '--count', f'refs/remotes/{MIRROR}/{branch}..HEAD'], check=False)
+    n = r.stdout.strip() if r.returncode == 0 else 'all'
+    if n != '0':
+        print(f'note: {n} commit(s) not backed up to GitHub yet (stack push)')
+    return problems
 
 
 def manifest():
@@ -1211,6 +1273,7 @@ def cmd_save(args):
     label = ', '.join(n for _, n in names)
     git('commit', '-q', '-m', msg or f'{label}: update (stack save)', '--', *paths)
     print(f'saved: {label} ({git("rev-parse", "--short", "HEAD")})')
+    push_mirror()
     if new_skills:
         links()
     exports = cfg.get('exports', {})
@@ -1285,7 +1348,7 @@ def cmd_check(args):
             if os.path.isdir(d):
                 print(f'\nscan of changed skill {d.replace(HOME, "~")}:')
                 print(scan_folder(d).stdout.rstrip())
-    problems += check_secrets() + check_guards() + check_exports()
+    problems += check_secrets() + check_guards() + check_exports() + check_mirror()
     staged = [d for d in os.listdir(QUAR) if os.path.isfile(os.path.join(QUAR, d, 'meta.json'))] if os.path.isdir(QUAR) else []
     if staged:
         print(f'note: {len(staged)} item(s) staged and waiting for approval (stack staged)')
@@ -1352,7 +1415,7 @@ def check_guards():
 
 COMMANDS = dict(ls=cmd_ls, add=cmd_add, update=cmd_update, staged=cmd_staged, approve=cmd_approve, discard=cmd_discard,
                 mv=cmd_mv, archive=cmd_archive, restore=cmd_restore, mcp=cmd_mcp, secret=cmd_secret, check=cmd_check,
-                export=cmd_export, save=cmd_save, **{'import': cmd_import})
+                export=cmd_export, save=cmd_save, push=cmd_push, **{'import': cmd_import})
 
 
 def main():

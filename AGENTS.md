@@ -33,6 +33,10 @@ The user writes in Russian. Always respond and work in English — thinking, too
   - A new skill folder created by hand in the library is added to `stack.toml` and linked when the user saves it. Retire a skill with `stack archive`, never by deleting its folder.
   - After an export, commit and push that project's repo. If the skill is also on claude.ai, tell the user to re-upload it there.
 - **If a copy was edited anyway,** for example by a cloud agent, don't carry the change over by hand. `stack import <target>` stages it, and the user approves it into the master with `stack approve`. A cloud agent that can't reach the hub should describe the change to the user instead of editing the copy.
+- **GitHub backup:**
+  - The hub's remote is the private repo `rrrtem/agents-hub`. It is push-only: `stack` pushes after each commit, and `stack push` retries.
+  - Never pull, fetch or merge from it into `~/.agents`, never force-push, and never change the remote URLs.
+  - Cloud sessions clone it and run `bin/cloud-install`. The skills there are read-only copies: change a skill only on the Mac, with `stack save`.
 - **Export to `ig` is paused** (`enabled = false`): service work is in progress in the IG project. Write nothing into the IG project and don't re-enable the export; only the user does that.
 
 ## Roughdraft

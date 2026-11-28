@@ -62,4 +62,28 @@ Not tracked here, because their apps rewrite them: `skills/superset-*` and `comm
 
 Guards (listed under `[guards]` in `stack.toml`): Claude asks before editing the hub, skills, plugins, hook scripts or any agent config; Claude and Codex both refuse `stack approve`, `stack secret set` and Keychain reads; `curl` is not pre-allowed in Claude. A shell command can still write files, so `stack check` also compares the hub with git. Every change is a git commit, so `git -C ~/.agents log` is the history and `git revert` undoes a change.
 
+## Backup and cloud sessions
+
+- **Backup:** the hub is backed up to the private GitHub repo `rrrtem/agents-hub`.
+  - `stack` pushes after every commit it makes. After a manual `git commit`, run `stack push`.
+  - `stack check` says when commits are not backed up yet.
+- **Push only:** the remote's fetch URL is a dead placeholder (`no-pull://push-only`), so `git pull` fails on purpose. Changes from outside come in only through quarantine and `stack approve`.
+- **On a new Mac:**
+  ```bash
+  git clone https://github.com/rrrtem/agents-hub.git ~/.agents
+  git -C ~/.agents remote set-url origin no-pull://push-only
+  git -C ~/.agents remote set-url --push origin https://github.com/rrrtem/agents-hub.git
+  ~/.agents/bin/stack links
+  ```
+- **Cloud sessions** (Claude Code on the web, Codex cloud):
+  1. Create a fine-grained GitHub token with read-only Contents access to this repo only.
+  2. Add it as the secret `AGENTS_HUB_TOKEN` in the environment's settings.
+  3. Put this in the environment's setup script, listing the skills you want (`topic:texts` or `all` also work):
+  ```bash
+  git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "$AGENTS_HUB_TOKEN" | base64 | tr -d '\n')" \
+    clone -q --depth 1 https://github.com/rrrtem/agents-hub.git "$HOME/.agents-hub"
+  sh "$HOME/.agents-hub/bin/cloud-install" writing-substance rrrtem-voice
+  ```
+  The skills there are read-only copies. Change them on the Mac with `stack save`, then push. The next cloud session picks up the change.
+
 Restore point from before the hub existed: `~/Backups/agent-stack-2026-11-28.tgz`.

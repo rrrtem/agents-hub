@@ -1,0 +1,54 @@
+#!/bin/sh
+# cloud-install: make skills from a clone of this hub available in a cloud session,
+# for Claude (~/.claude/skills) and Codex (~/.agents/skills).
+#
+# Put this in the cloud environment's setup script. AGENTS_HUB_TOKEN is a GitHub
+# token that can only read this one repo (set it as a secret in the environment):
+#
+#   git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "$AGENTS_HUB_TOKEN" | base64 | tr -d '\n')" \
+#     clone -q --depth 1 https://github.com/rrrtem/agents-hub.git "$HOME/.agents-hub"
+#   sh "$HOME/.agents-hub/bin/cloud-install" writing-substance rrrtem-voice
+#
+# Arguments: skill names, `topic:NAME` for a whole topic, or `all`.
+# The skills are links into the clone: read-only copies of the masters on the Mac.
+# Change a skill on the Mac (stack save), never in the cloud.
+set -eu
+hub=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+lib="$hub/library"
+[ -d "$lib" ] || { echo "cloud-install: no library/ next to this script" >&2; exit 1; }
+if [ -f "$hub/stack.toml" ] && [ "$hub" = "$(CDPATH='' cd -- "$HOME/.agents" 2>/dev/null && pwd -P)" ]; then
+  echo "cloud-install: this is the hub on your Mac; its skills are linked already. It is for cloud sessions." >&2
+  exit 1
+fi
+[ $# -gt 0 ] || { echo "usage: cloud-install all | topic:NAME | SKILL ..." >&2; exit 64; }
+
+names=''
+for a in "$@"; do
+  case "$a" in
+    all) for d in "$lib"/*/*/; do [ -f "$d/SKILL.md" ] && names="$names $(basename "$d")"; done ;;
+    topic:*)
+      t=${a#topic:}
+      case "$t" in ''|*[!a-z0-9-]*) echo "cloud-install: bad topic: $t" >&2; exit 64 ;; esac
+      [ -d "$lib/$t" ] || { echo "cloud-install: no topic $t" >&2; exit 1; }
+      for d in "$lib/$t"/*/; do [ -f "$d/SKILL.md" ] && names="$names $(basename "$d")"; done ;;
+    *) names="$names $a" ;;
+  esac
+done
+
+n=0
+for s in $names; do
+  case "$s" in ''|.*|*[!A-Za-z0-9._-]*) echo "cloud-install: bad skill name: $s" >&2; exit 64 ;; esac
+  src=''
+  for d in "$lib"/*/"$s"; do [ -f "$d/SKILL.md" ] && src=$d && break; done
+  [ -n "$src" ] || { echo "cloud-install: no skill named $s" >&2; exit 1; }
+  for view in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+    mkdir -p "$view"
+    if [ -e "$view/$s" ] || [ -L "$view/$s" ]; then
+      echo "skip $s in $view (already there)"
+    else
+      ln -s "$src" "$view/$s"
+    fi
+  done
+  n=$((n + 1))
+done
+echo "cloud-install: $n skill(s) ready for Claude (~/.claude/skills) and Codex (~/.agents/skills)"

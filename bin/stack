@@ -7,6 +7,8 @@
         [--own]                      for a local folder: the hub becomes the master copy (source "own")
   stack update [NAME ...]          stage newer upstream versions of pinned GitHub skills; nothing is applied
   stack update NAME --from FOLDER  stage a new version of a library skill from a local folder (hub stays master)
+  stack save [NAME ...] [-m MSG]   after editing a skill in the library: scan, commit, export its copies
+                                   (a skill the scan finds something in is saved only in your terminal)
   stack export TARGET              copy the skills listed under [exports.TARGET] into that project
   stack import TARGET              stage edits someone made to those copies, for approval
   stack staged                     list staged items waiting for approval
@@ -1110,6 +1112,107 @@ def _cmd_import(args):
     print(f'\n{staged} edited cop{"y" if staged == 1 else "ies"} staged' if staged else 'Nothing staged.')
 
 
+# ── save (finish an edit to a master skill) ──────────────────────────────
+
+def changed_skills():
+    """{(topic, name): [changed paths]} for uncommitted changes under library/, from git."""
+    out = run(['git', '-C', HUB, 'status', '--porcelain', '-z', '--untracked-files=all', '--', 'library'], check=False).stdout
+    items, recs = {}, out.split('\0')
+    i = 0
+    while i < len(recs):
+        rec = recs[i]
+        i += 1
+        if len(rec) < 4:
+            continue
+        xy, path = rec[:2], rec[3:]
+        if 'R' in xy or 'C' in xy:
+            i += 1  # the original path of a rename follows; the new path counts
+        parts = path.split('/')
+        if len(parts) >= 3 and parts[0] == 'library':
+            items.setdefault((parts[1], parts[2]), []).append((xy, '/'.join(parts[3:]) or '.'))
+    return items
+
+
+def cmd_save(args):
+    msg = None
+    if '-m' in args:
+        i = args.index('-m')
+        if i + 1 >= len(args):
+            die('usage: stack save [NAME ...] [-m MESSAGE]')
+        msg, args = args[i + 1], args[:i] + args[i + 2:]
+    changed = changed_skills()
+    if args:
+        want = {safe_name(a) for a in args}
+        unknown = want - {n for _, n in changed}
+        if unknown:
+            die(f'no unsaved changes in: {", ".join(sorted(unknown))}')
+        changed = {k: v for k, v in changed.items() if k[1] in want}
+    if not changed:
+        print('No unsaved changes in library skills.')
+        return
+    cfg = manifest()
+    names, needs_person, new_skills = [], [], []
+    for (topic, name), paths in sorted(changed.items()):
+        safe_topic(topic)
+        safe_name(name)
+        d = os.path.join(LIB, topic, name)
+        if not os.path.isdir(d) or os.path.islink(d):
+            die(f'{topic}/{name} was deleted or replaced by hand; restore it with `git -C ~/.agents checkout -- library/{topic}/{name}` '
+                f'or retire it with `stack archive {name}`')
+        if not os.path.isfile(os.path.join(d, 'SKILL.md')):
+            die(f'{topic}/{name} has no SKILL.md')
+        other = find_skill(name)[0]
+        if other and other != topic:
+            die(f'a skill named {name} already exists in {other}; pick another name')
+        scan = scan_folder(d)
+        lines = [safe_text(l) for l in scan.stdout.splitlines()]
+        counts = next((l for l in lines if l.startswith('findings:')), 'findings: unknown')
+        print(f'{safe_text(name)} ({topic}): {len(paths)} file(s) changed, scan {counts}')
+        for xy, rel in paths[:REPORT_MAX_FILES]:
+            mark = '+' if '?' in xy or 'A' in xy else ('-' if 'D' in xy else '~')
+            print(f'    {mark} {safe_text(rel)}')
+        if len(paths) > REPORT_MAX_FILES:
+            print(f'    … {len(paths) - REPORT_MAX_FILES} more')
+        if scan.returncode:
+            needs_person.append(name)
+            for l in [l for l in lines if l.lstrip().startswith(('[high]', '[medium]'))][:5]:
+                print(f'     {l.strip()[:150]}')
+        if name not in cfg.get('skills', {}):
+            new_skills.append((topic, name))
+        names.append((topic, name))
+    if needs_person:
+        # Same gate as approve: a skill the scan found something in is saved only by a person.
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            die(f'the scan found something in {", ".join(needs_person)}; only you can save that, in your own terminal '
+                f'(stack save {" ".join(needs_person)})', 3)
+        if input('Save anyway? [y/N] ').strip().lower() not in ('y', 'yes'):
+            die('cancelled; nothing saved')
+    for topic, name in new_skills:
+        set_block('skills', name, dict(topic=topic, source='own', verified=f'saved with stack save {TODAY}'))
+        print(f'new skill {name}: added to stack.toml (source "own")')
+    paths = [f'library/{t}/{n}' for t, n in names] + (['stack.toml'] if new_skills else [])
+    git('add', '-A', '--', *paths)
+    label = ', '.join(n for _, n in names)
+    git('commit', '-q', '-m', msg or f'{label}: update (stack save)', '--', *paths)
+    print(f'saved: {label} ({git("rev-parse", "--short", "HEAD")})')
+    if new_skills:
+        links()
+    exports = cfg.get('exports', {})
+    for t, e in exports.items():
+        listed = [n for tp, n in names if n in e.get('skills', []) or tp in e.get('topics', [])]
+        if not listed:
+            continue
+        if e.get('enabled', True) is False:
+            print(f'note: {", ".join(listed)} also has copies in {t}, but that export is paused; run `stack export {t}` once you re-enable it')
+        else:
+            print(f'\nexporting to {t}:')
+            cmd_export([t])
+    on_claude_ai = [n for _, n in names if n in cfg.get('views', {}).get('claude_exclude', [])]
+    if on_claude_ai:
+        print(f'reminder: {", ".join(on_claude_ai)} is also on claude.ai; re-upload it there')
+    registry(fast=True)
+
+
 def check_exports():
     problems = 0
     for tname, e in manifest().get('exports', {}).items():
@@ -1154,6 +1257,8 @@ def cmd_check(args):
         problems += 1
         print('PROBLEM uncommitted changes in the hub (review before committing):')
         print('  ' + status.replace('\n', '\n  '))
+        if changed_skills():
+            print('  If the library changes are your own skill edits: stack save NAME -m "what changed"')
         changed_skills = set()
         for line in status.splitlines():
             path = line[3:].split(' -> ')[-1].strip('"')
@@ -1231,7 +1336,7 @@ def check_guards():
 
 COMMANDS = dict(ls=cmd_ls, add=cmd_add, update=cmd_update, staged=cmd_staged, approve=cmd_approve, discard=cmd_discard,
                 mv=cmd_mv, archive=cmd_archive, restore=cmd_restore, mcp=cmd_mcp, secret=cmd_secret, check=cmd_check,
-                export=cmd_export, **{'import': cmd_import})
+                export=cmd_export, save=cmd_save, **{'import': cmd_import})
 
 
 def main():

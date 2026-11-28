@@ -30,6 +30,7 @@ Not tracked here, because their apps rewrite them: `skills/superset-*` and `comm
 | See everything by topic | `stack ls`, or open `registry.html` |
 | Add a skill from GitHub or a folder | `stack add owner/repo --topic research [--path skills/x] [--name x]` |
 | Check for upstream updates | `stack update` (all pinned GitHub skills) or `stack update here-now` |
+| Finish an edit to a skill in the library | `stack save NAME -m "what changed"`: scans, commits that skill only, exports its project copies. A skill the scan finds something in is saved only in your own terminal |
 | Bring in a new version of your own skill from a folder | `stack update NAME --from FOLDER` (or `stack add FOLDER --topic T --own` for a new one); then `stack approve` |
 | Copy skills into a project repo for cloud agents | `stack export ig` (targets are listed under `[exports]` in `stack.toml`), then commit and push the repo |
 | Take back edits someone made to those copies | `stack import ig`, then `stack approve` |

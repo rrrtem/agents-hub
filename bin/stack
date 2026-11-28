@@ -123,7 +123,7 @@ def set_field(section, name, key, value):
     if block is None:
         die(f'no [{section}.{name}] in stack.toml')
     line = f'{key} = {json.dumps(value, ensure_ascii=False)}'
-    new = re.sub(rf'^{re.escape(key)}\s*=.*$', line, block, count=1, flags=re.M) if re.search(rf'^{re.escape(key)}\s*=', block, re.M) \
+    new = re.sub(rf'^{re.escape(key)}\s*=.*$', lambda _: line, block, count=1, flags=re.M) if re.search(rf'^{re.escape(key)}\s*=', block, re.M) \
         else block.rstrip('\n') + '\n' + line + '\n\n'
     write_manifest(open(MANIFEST).read().replace(block, new, 1))
 
@@ -443,9 +443,21 @@ def cmd_approve(args):
     # agent from approving its own staging; it cannot stop a determined one.
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         die('approve only runs in an interactive terminal. Run it yourself, not through an agent.', 3)
-    print(f'{m["action"]} "{m["name"]}" in topic {m["topic"]} from {m["source"]}')
+    print(f'{m["action"]} "{m["name"]}" in topic {m["topic"]} from {m["source"]}'
+          + (f'\ncopied from: {m["origin"]}' if m.get('origin') else ''))
+    if m.get('from_copy'):
+        print('WARNING: this change was written in a project copy, not in the hub (possibly by a cloud agent). '
+              'Read the changes before approving.')
     if m.get('scan_exit', 0) >= 2:
         print('WARNING: the scan reported HIGH findings for this item.')
+    staged_skill = os.path.join(p, 'skill', m['name'])
+    if m['action'] == 'update':
+        cur = find_skill(m['name'])[1]
+        changed = run(['diff', '-rq', '--no-dereference', '-x', '.DS_Store', '-x', '__pycache__', cur, staged_skill], check=False).stdout
+        print('files that change:\n  ' + (changed.strip().replace(cur, '<library>').replace(staged_skill, '<staged>').replace('\n', '\n  ') or '(none)'))
+    else:
+        print('files: ' + ', '.join(sorted(os.path.relpath(os.path.join(dp, f), staged_skill)
+                                         for dp, _, fs in os.walk(staged_skill) for f in fs)))
     typed = input(f'Type the skill name ({m["name"]}) to approve, anything else cancels: ').strip()
     if typed != m['name']:
         die('cancelled')
@@ -459,14 +471,21 @@ def cmd_approve(args):
         shutil.move(src, dest)
         set_field('skills', m['name'], 'source', m['source'])
         set_field('skills', m['name'], 'verified', f'scanned on approval {TODAY}')
+        if m.get('origin'):
+            set_field('skills', m['name'], 'origin', m['origin'])
     else:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.move(src, dest)
-        set_block('skills', m['name'], dict(topic=m['topic'], source=m['source'], verified=f'scanned on approval {TODAY}'))
+        set_block('skills', m['name'], dict(topic=m['topic'], source=m['source'], verified=f'scanned on approval {TODAY}',
+                                            **({'origin': m['origin']} if m.get('origin') else {})))
     shutil.rmtree(p)
     links()
     commit(f'stack: {m["action"]} {m["name"]} ({m["source"]})')
     registry(fast=True)
+    targets = [t for t, e in manifest().get('exports', {}).items() if m['name'] in e.get('skills', [])]
+    if targets:
+        print(f'\nReminder: {m["name"]} has project copies. When you are done changing it, run: '
+              + '; '.join(f'stack export {t}' for t in targets) + ' (a paused target waits until you re-enable it)')
 
 
 # ── mv / archive / restore ───────────────────────────────────────────────
@@ -858,6 +877,9 @@ def export_target(tname):
     e = manifest().get('exports', {}).get(tname)
     if not e:
         die(f'stack.toml has no [exports.{tname}]')
+    if e.get('enabled', True) is False:
+        die(f'export to {tname} is paused (enabled = false in stack.toml): {e.get("paused", "no reason given")}. '
+            'Only the user re-enables it.')
     root = os.path.expanduser(str(e.get('path', '')))
     if not os.path.isabs(root) or not os.path.isdir(root):
         die(f'export path for {tname} is not an existing folder: {root!r}')
@@ -993,6 +1015,9 @@ def _cmd_import(args):
 def check_exports():
     problems = 0
     for tname, e in manifest().get('exports', {}).items():
+        if e.get('enabled', True) is False:
+            print(f'note: export to {tname} is paused ({e.get("paused", "enabled = false")})')
+            continue
         root = os.path.expanduser(str(e.get('path', '')))
         if not os.path.isdir(root):
             print(f'note: export target {tname} ({root}) does not exist')

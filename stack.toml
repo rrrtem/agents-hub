@@ -36,7 +36,9 @@ source = "claude.ai"
 
 [skills.instagram-story-scripts]
 topic = "texts"
-source = "claude.ai"
+source = "own"
+verified = "scanned on approval 2026-11-28"
+origin = "/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG/04-tools/skills/instagram-story-scripts"
 
 [skills.chichis-offer]
 topic = "texts"
@@ -308,7 +310,10 @@ note = "Managed by the Codex app (disabled); not managed by stack mcp"
 # `stack import NAME` stages those changes for approval.
 [exports.ig]
 # The IG project. Switch the path when it becomes a git repo.
-path = "/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG"
+# Paused by the user: nothing may write into the IG project while its service work is in progress.
+enabled = false
+paused = "service work in progress in the IG project (2026-11-28)"
+path ="/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG"
 skills = ["writing-substance", "instagram-story-scripts", "rrrtem-voice"]
 
 # ── Guards ───────────────────────────────────────────────────────────────

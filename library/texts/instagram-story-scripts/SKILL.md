@@ -9,6 +9,14 @@ Turn a raw idea or a rough draft into an Instagram **Reel voiceover** or **carou
 
 The whole game on Instagram is retention: the viewer decides in ~1 second whether to keep watching, and every slide/line has one job — earn the next one. This skill applies a proven storytelling framework to that constraint. If `references/storytelling-framework.md` exists, read it when you need the full menu of hook patterns, structures, or the emotion/sharing research. The essentials are inline below.
 
+**Precedence:** three skills, applied in this order.
+
+1. **`writing-substance` owns meaning:** the thought, what the text understands, the emphasis, the details. When a law below asks for a "so what" or a "transformation", find it there, from the author's own material. Never satisfy it by adding a stated moral or an invented lesson.
+2. **This skill owns structure:** format, hook, beats, slides, CTA.
+3. **The author's voice skill owns wording:** rhythm, register, how the reader is addressed. For Artem that is `rrrtem-voice`: Russian, readers addressed as «вы», plain first lines.
+
+If a rule here would force wording the voice forbids (a moral, a «ты» sermon, a clickbait hook), keep the structural job and let the voice phrase it.
+
 ## Step 0: Figure out mode, format, and inputs
 
 Before writing, settle three things (ask only if genuinely unclear — otherwise infer and state your assumption):
@@ -84,6 +92,34 @@ SLIDE N (Payoff + CTA):
 
 Aim for 5–8 slides unless the material demands more. Keep text per slide skimmable — a viewer reads a slide in 2–3 seconds.
 
+**Every slide is a standalone send unit.** People forward a single slide out of the carousel, without the slides before it. So each slide must make sense with zero context: no "as I said on slide 3", no term defined three screens earlier, no jargon. If a slide needs the previous five screens or a glossary to land, cut it or rewrite it. (Field case: a Hollis carousel lost its "Saturn's shadow" slide — without an explanation it read as noise.) The open-loop rule still applies — the tension line pulls the swipe, but the slide's core thought must stand on its own.
+
+### Quote carousel (an author's thought as the engine)
+
+A sub-format of the carousel where the content is someone else's idea — a book author, researcher, practitioner — and the post's value is "this person named what I couldn't." Source of the method: Andrey Andreev's quote-post series (heyandrey.com/quotes): 44 posts → 1.7M reach, 24.7K reposts, +2.4K followers. Reposts are the standout number — quote carousels are send engines, because a precise thought lets the viewer name their own feeling or open a hard conversation with someone ("read this, it's about us"). Top performers were all relationships / inner life: "we'll all marry the wrong person" (de Botton), men's depression (Real), men's feelings (Hollis), motherhood (Cusk), avoidance (Stutz).
+
+Four rules, in order:
+
+1. **Author with a strong position.** Pick someone whose view you want to agree with or argue with — that's what pulls the viewer into the conversation. A famous name alone does nothing; skip the over-quoted celebrities. The best picks carry a conflict in their biography that doubles as a hook: called garbage by the establishment, fired for their view, renounced their own book (design examples: Papanek called his profession "one of the most harmful"; Tschichold later disowned *The New Typography*; Vignelli called Ličko's fonts "garbage"; Monteiro's *Design Is a Job* on clients who don't pay).
+2. **Topic = the audience's repeated question, in their own words.** Mine comments/DMs for the questions that recur, group them, take the most frequent. Frame the topic through the reader's situation, not the author's theory — so it's obvious who this post is for and whom they'd send it to.
+3. **One clear thought per slide.** Each quote must be understood on first read by someone outside the field (see "standalone send unit" above). Take the plain line, skip the author's terminology. When a quote is too dense, replace it with a clearer quote from the same author — don't paraphrase it into something they didn't say.
+4. **Cover = author portrait + short hook, ≤7 words.** A question, an unexpected claim, or a clear promise of a topic — and the slides must unpack exactly that, or curiosity dies on slide 2. Same author, two covers, two days apart: "Want to know who a person really is — look at what they avoid" → +346 followers; "People think they can't act until they feel confident. Not so." → +20. The winner points the viewer at a behavior they can immediately test on people they know; the loser is a generic self-help correction.
+
+Integrity rules (non-negotiable — a fake quote destroys trust and the account):
+
+- Never invent or "improve" a quote. Keep the author's words verbatim; cite book/interview + year, and page or timecode.
+- If unsure a quote is real or correctly attributed, say so and flag it — don't ship it.
+- Your own explanation goes on the slide visibly separated and marked as yours, never inside quotation marks.
+- If the cover hook is your phrasing, not the author's, don't format it as a quote.
+
+Series effect: a strong author can carry a part 2 — de Botton part 1 got +255, part 2 two days later got +369. When an author lands, plan the follow-up instead of moving on.
+
+Prompts to run when researching a quote carousel (fill the brackets):
+
+- *Author search:* "My niche: [niche]. My audience most often asks: [question from comments]. Suggest 7 authors, researchers or practitioners with a strong, even controversial, position on this. No over-hyped names. For each: name, book or interview with year, their position in one phrase, source link. Don't make anything up — if unsure of a source, say so."
+- *Quote check:* "Here are the author's quotes for a carousel: [quotes]. Check each: will someone outside my profession get it on first read? One thought per slide. Flag dense quotes and suggest a replacement from the same author. Don't change the author's words; give book/interview and page/timecode for each. Mark any explanation of mine separately."
+- *Cover hooks:* "Carousel topic: [topic], author: [name]. Write 10 cover hooks, each ≤7 words: a question, an unexpected claim, or a clear topic promise. It must stop a scroller in one second, and the carousel must pay it off. Mark the 3 strongest and explain why. If a hook is your wording, not the author's, don't put it in quotes."
+
 ## CRITIQUE mode
 
 When the user pastes a draft, don't rewrite first — diagnose. Score it against the checklist, name the biggest problem, then offer a fix.
@@ -122,6 +158,8 @@ Cut throat-clearing openers ("In today's world…", "Have you ever wondered…")
 
 A common mistake: treating the hook / cover slide / first line as a label for the topic. ~90% of the time people don't tap because of the topic — they tap because of an itch the line creates. "Throwing shade balls" (topic) lost; "Why are there 96 million black balls on this lake?" (curiosity + specific number) won, on the same video. Changing only the hook can move a piece from worst-performing to best. So: never headline the subject; headline the question, the misconception, or the stake. This applies equally to Reel hooks, cover slides, and on-screen text.
 
+Second data point (quote carousels, same author, same week): "Want to know who a person really is — look at what they avoid" got 17× the follows of "People think they can't act until they feel confident. Not so." Cover hooks that win hand the viewer a lens they can apply to someone they know right now; corrections of generic self-help advice lose. Keep cover text ≤7 words where possible.
+
 ## The Veritasium formula (for scripts that explain or teach)
 
 When the script's job is to explain — how something works, a technique, a process, a build-in-public breakdown — layer these three moves on top of everything above. They come from a real experiment: students shown a "clear, concise" explainer video scored the same on a re-test as before it (6.0 → 6.3 out of 26). Students shown a video they called *confusing* — because it attacked their wrong assumptions first — nearly doubled their scores (11/26). The mechanism: viewers never arrive blank. They arrive with a wrong model, so a clean explanation slides off ("I already know this") while a broken assumption demands repair.
@@ -152,53 +190,7 @@ Compressed: **misconception → question → explanation, braided with story.** 
 8. Written for the medium — spoken rhythm for Reels, skimmable for carousels?
 9. If the script explains something: does it open on a misconception (or the sharpest question), does every answer come *after* its question, and do story and explanation alternate (A-plot/B-plot)?
 10. Does the hook/cover sell the itch, not the topic?
+11. Carousels: does every slide make sense if forwarded alone, with no prior slides and no jargon?
+12. Quote carousels: is every quote verbatim and sourced (book/interview, page/timecode), is my own commentary visibly marked as mine, and does the author hold a position worth arguing with?
 
 If `references/storytelling-framework.md` exists, read it for the full framework — extra hook types, story structures (BABLA, Pixar spine, Hook-Story-Offer, PAS), the emotion/sharing research, and the common-mistakes list.
-
-
-Brand context: @rrrtem («Мастерская в пути»)
-
-When writing or critiquing scripts for @rrrtem, apply this layer on top of everything above. Стратегия целиком: !strategy/2026-07-21-стратегия-блога-rrrtem.md.
-
-Ядро. Фабула: «Делаю своё из того, что болит, — и помогаю делать тебе». Метафора бренда: туман → ясность и движение. Точка сочувствия: разрешение и поддержка — каждый личный скрипт заканчивается поворотом к зрителю (разрешением: «если у тебя тоже…»). Так закон «зритель — герой» совмещается с документацией моей арки.
-
-Герой и арка. Созидатель в пути: из «должен быть выдающимся» — к значимости малого. Каждый скрипт — глава этой арки, финал открыт. Правило вселенной: прошлое — глина, настоящее — мастерская; скрипт всегда отвечает «что я делаю сейчас», не тонет в ностальгии.
-
-Тон (Творец + Искатель + Шут): тепло, самоирония, прямота, светлая грусть без нытья, восторг деталей; на «ты»; без коуч-пафоса. Эмодзи-коды: 🐈 🐓.
-
-Голос в тексте — главное (полные правила и 12 эталонов — скилл rrrtem-voice, если доступен — перечитай эталоны нужного жанра перед написанием):
-
-- Формула: неудобная честность + самоирония + гиперконкретика. Сильнейший ход входа — признание, которое обычно скрывают: «когда они умерли, я почти ничего не почувствовал».
-- Снижение — главный структурный ход. Пафос строится, чтобы быть проколотым: «много лет психотерапии, 5 випасан, сотни часов медитаций — а оказалось, нужна была валидация младенца». Скрипт, зависший в серьёзности, — брак; где-то потерялось снижение.
-- Метафоры-концепты с callback: авторский образ («морозилка» для чувств, «экскурсии в ад», «палка») обязан вернуться в концовке («в аду плохо работает роуминг», «не усердствуйте с палками»).
-- Скобки — второй голос: смешная или снижающая ремарка в сторону «(ну к ней поменьше)».
-- Гиперконкретика: имена, места, цифры (пёс Тузик, Интермарше деревни Сан-Фильбер-сюр-Рисль, 5 випасан). Абстракция без сцены — нельзя: не «я много думал о смерти», а «я рисовал её сны».
-- Инсайт всегда занижен и адресован себе («фиксирую 1001 раз себе же на будущее»), не зрителю. «Морали нет» — легитимная концовка. Поворот к зрителю — через разрешение («если у тебя тоже…»), никогда через наставление.
-- CTA в этом голосе — только мягкий и адресный («перешли тому, кого обнял бы сейчас»); «сохрани/подпишись», восклицания пачками, эмодзи-обвес (максимум один как финальный бит), мотивационная лексика («осознанность», «лучшая версия себя») — запрещены.
-- Мат — редкий, только на эмоциональных пиках. Сырые дневниковые тексты — со строчной буквы. Ритм: длинные петляющие фразы + короткие удары («Это великая победа.»). Финальная проверка — прочитать вслух: должно звучать как живая речь.
-
-Формула Veritasium в голосе @rrrtem: особенно для серии «Запуск» и практических каруселей. Заблуждение подавать через личное признание («я думал, что…»), не через поучение («вы все ошибаетесь»); вопрос-перед-ответом — как честное «я не понимал, почему…»; A-plot — сцена из мастерской/жизни, B-plot — приём или разбор.
-
-Серии — каждый скрипт принадлежит одной:
-
-«Объект» — работа + история происхождения (чьё объятие, чья память, чей тотем)
-«Привет, мама!» — семейная сага, двойное время: Волжский 90-х ↔ Париж
-«Запуск» — build in public: туман, ближайший шаг, факапы (здесь живёт «Ясность&Движение»)
-«Дичь» — drag, танцы, goofing around, странное
-
-Лор-персонажи (использовать как сквозных героев): мама и Волжский («привет, мама!»), деды/Desenko, муж 🐓 и кот 🐈, Алёна и гильдия Я&Д, мастерская и её ритуалы, тотемы/камни/кости, незнакомцы с архивных фото.
-
-Запреты (нарушение = провал критики): мотивационные цитаты, листиклы без личной истории, поза гуру, «успешный успех», романтизация «раньше было лучше», прятание квирности.
-
-Продающие скрипты (≤20%, только Я&Д): строго по StoryBrand — герой: креатор в тумане; проводник: я (6 сезонов, 100+ участников); план: 4 недели, вопросы, группа 6–8, звонки. Продаём через кейсы участников, не через обещания.
-
-Optimize for sends & comments (@rrrtem)
-
-Sends per reach — сигнал №1 алгоритма для показа новым людям (лайки работают только на своих). Поэтому:
-
-Главный вопрос к каждому скрипту: «перешлёт ли это кто-то конкретному другу?» Если некому переслать — переделать угол.
-Share-триггеры (встроить минимум один): узнавание («это же про меня / мою маму / мой переезд») — выбирать универсальную деталь эмиграции и семьи, не только личную; идентичность — репост как заявление «я тоже такой»; практическая ценность — приём, который хочется передать.
-Comment-триггеры (закладывать в финал): открытый вопрос к опыту зрителя («а что у тебя осталось от бабушки?»), мягко спорный тезис, выбор «А или Б», деталь, о которой хочется спросить. Вопрос должен быть таким, на который отвечают историей, а не «да/нет».
-Приоритет CTA: send > comment > save > follow. Формулировать адресно: «перешли тому, кого обнял бы сейчас» — а не «делитесь в директ».
-Механика: карусели — только с музыкой; хук обязан работать без звука (текст на экране); trial reels для теста хуков.
-Метрика — 100 true fans, не виральность. Скрипт, который глубоко трогает 50 экспатов, лучше скрипта, который смешит 5000 случайных. При конфликте «шире охват vs точнее в свою рану» — выбирать рану.

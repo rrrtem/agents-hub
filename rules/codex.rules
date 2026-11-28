@@ -2,3 +2,5 @@
 prefix_rule(pattern=["stack", "approve"], decision="forbidden", justification="stack approve is the user's own approval step; they run it in their terminal")
 prefix_rule(pattern=["stack", "secret", "set"], decision="forbidden", justification="secrets go into the Keychain from the user's own terminal only")
 prefix_rule(pattern=["security", ["find-generic-password", "find-internet-password", "dump-keychain", "export"]], decision="forbidden", justification="agents must not read secrets from the Keychain")
+prefix_rule(pattern=["/usr/bin/security", ["find-generic-password", "find-internet-password", "dump-keychain", "export"]], decision="forbidden", justification="agents must not read secrets from the Keychain")
+prefix_rule(pattern=[["with-secrets", "/Users/fixed/.agents/bin/with-secrets", "~/.agents/bin/with-secrets"]], decision="forbidden", justification="with-secrets is only for MCP server configs to start servers")

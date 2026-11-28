@@ -301,6 +301,16 @@ topic = "system"
 why = "Codex computer use (managed by the Codex app; disabled)"
 note = "Managed by the Codex app (disabled); not managed by stack mcp"
 
+# ── Exports: copies of hub skills inside project repos ───────────────────
+# Cloud agents only see a project's repo. `stack export NAME` copies these skills into
+# <path>/.agents/skills/ (Codex) and links <path>/.claude/skills/ (Claude) to them.
+# Edit the hub copy only; `stack check` flags copies changed in the project, and
+# `stack import NAME` stages those changes for approval.
+[exports.ig]
+# The IG project. Switch the path when it becomes a git repo.
+path = "/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG"
+skills = ["writing-substance", "instagram-story-scripts", "rrrtem-voice"]
+
 # ── Guards ───────────────────────────────────────────────────────────────
 # Rules that make agents ask before changing the stack, and stop them reading secrets
 # or approving their own downloads. `stack check` reports any that go missing.

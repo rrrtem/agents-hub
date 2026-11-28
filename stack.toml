@@ -32,7 +32,9 @@ note = "Newer than the claude.ai copy; re-upload to claude.ai"
 
 [skills.rrrtem-voice]
 topic = "texts"
-source = "claude.ai"
+source = "own"
+verified = "scanned on approval 2026-11-28"
+origin = "/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG/04-tools/skills/rrrtem-voice"
 
 [skills.instagram-story-scripts]
 topic = "texts"

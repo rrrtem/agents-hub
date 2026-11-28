@@ -4,9 +4,11 @@
 # generates the flat views ~/.agents/skills (Codex) and ~/.claude/skills (Claude).
 # Plugins live in each tool's own plugin manager and are only recorded here.
 # MCP servers are recorded here; the generator that writes the tool configs
-# from this file comes in phase 4. No secret values belong in this file.
+# from this file comes in phase 4. `bin/stack-registry` reads the real
+# installed state and this file, and writes registry.html.
+# No secret values belong in this file.
 
-topics = ["research", "texts", "thinking", "design", "3d", "video", "publishing", "dev", "system"]
+topics = ["research", "texts", "docs", "thinking", "design", "3d", "video", "publishing", "dev", "system"]
 
 [views]
 # Already in Claude via the claude.ai skill sync; linking them too would
@@ -15,7 +17,7 @@ topics = ["research", "texts", "thinking", "design", "3d", "video", "publishing"
 claude_exclude = ["rrrtem-voice", "instagram-story-scripts", "chichis-offer", "brainstorm", "design-brief-research"]
 codex_exclude = []
 
-# ── Skills ───────────────────────────────────────────────────────────────
+# ── Skills in the library ────────────────────────────────────────────────
 # source: own | claude.ai | github:<owner>/<repo>[/<path>]@<commit> | link:<path>
 # verified: result of the phase 1 upstream comparison (2026-11-28)
 
@@ -70,6 +72,7 @@ source = "own"
 topic = "design"
 source = "github:yizhiyanhua-ai/fireworks-tech-graph"
 verified = "all 46 files exist in upstream history"
+note = "validate-svg.sh writes a fixed /tmp file (low risk)"
 
 [skills.agentation]
 topic = "design"
@@ -93,6 +96,7 @@ source = "link:/Users/fixed/Projects/ig-pilot/skill"
 topic = "publishing"
 source = "github:heredotnow/skill/here-now@6838330e9c"
 verified = "byte-identical"
+note = "drive.sh does not validate server-sent paths (upstream issue)"
 
 [skills.az-pr]
 topic = "dev"
@@ -116,57 +120,105 @@ verified = "byte-identical"
 topic = "system"
 source = "own"
 
+# ── Skills managed elsewhere (listed so the registry can sort them) ──────
+# claude.ai account skills by Anthropic: Claude only, synced by the account.
+
+[account_skills]
+docs = "docs"
+docx = "docs"
+xlsx = "docs"
+pptx = "docs"
+pdf = "docs"
+deep-research = "research"
+learn = "thinking"
+algorithmic-art = "design"
+skill-creator = "dev"
+web-artifacts-builder = "dev"
+computer-use = "system"
+chrome-browser = "system"
+built-in-browser = "system"
+google-workspace = "system"
+import-memory = "system"
+morning = "system"
+
 # ── Plugins (installed by each tool's plugin manager) ────────────────────
+# Names match the plugin name before "@". `upstream` marks plugins that come
+# from the same source in both tools, so the registry compares their versions.
 
 [plugins.superpowers]
 topic = "thinking"
 upstream = "github:obra/superpowers"
-claude = "superpowers@claude-plugins-official 7.0.2"
-codex = "superpowers@openai-curated-remote 7.0.1"
+why = "Workflow skills: brainstorming, plans, TDD, debugging, code review"
 
 [plugins.impeccable]
 topic = "design"
 upstream = "github:pbakaus/impeccable"
-claude = "impeccable@impeccable 4.11.1"
-codex_available = "impeccable@openai-curated-remote 4.3.1"
+note = "Auto-update off; IMPECCABLE_LIVE_COPY_AGENT=chat (2026-11-28)"
 
 [plugins.frontend-design]
 topic = "design"
-claude = "frontend-design@claude-plugins-official"
 
 [plugins.figma]
 topic = "design"
-claude = "figma@claude-plugins-official"
-codex = "figma@openai-curated-remote"
 
 [plugins.playground]
 topic = "design"
-claude = "playground@claude-plugins-official"
+
+[plugins.visualize]
+topic = "design"
 
 [plugins.youtube]
 topic = "research"
 upstream = "github:JCodesMore/youtube-for-ai-agents"
-claude = "youtube@jcodesmore-plugins 0.2.0 (locally patched)"
+note = "Locally patched; see the YouTube section of ~/.claude/CLAUDE.md"
 
-[plugins.dev-tools]
+[plugins.app-69f0dc45f6048191876c14c1016fe778]
+topic = "video"
+
+[plugins.pages]
+topic = "publishing"
+
+[plugins.sites]
+topic = "publishing"
+
+[plugins.documents]
+topic = "docs"
+
+[plugins.pdf]
+topic = "docs"
+
+[plugins.spreadsheets]
+topic = "docs"
+
+[plugins.presentations]
+topic = "docs"
+
+[plugins.template-creator]
+topic = "docs"
+
+[plugins.openai-templates]
+topic = "docs"
+
+[plugins.dev]
 topic = "dev"
-claude = ["code-review", "code-simplifier", "security-guidance", "claude-md-management", "skill-creator",
-          "agent-sdk-dev", "vercel", "sanity", "chrome-devtools-mcp", "playwright", "context7", "swift-lsp"]
-codex = ["github@openai-curated-remote"]
+names = ["code-review", "code-simplifier", "security-guidance", "claude-md-management", "skill-creator",
+         "agent-sdk-dev", "vercel", "sanity", "chrome-devtools-mcp", "playwright", "context7", "swift-lsp", "github"]
+
+[plugins.system]
+topic = "system"
+names = ["i-have-adhd", "explanatory-output-style", "codex-app-tools", "browser", "chrome", "computer-use",
+         "unified-computer-use", "google-drive", "plugin-management", "work-pets"]
 
 [plugins.superset]
 topic = "dev"
 note = "Managed by the Superset app: ~/.claude/skills/superset and ~/.agents/skills/superset-*; not tracked in git"
-
-[plugins.system]
-topic = "system"
-claude = ["i-have-adhd@i-have-adhd", "explanatory-output-style@claude-plugins-official"]
 
 # ── MCP servers ──────────────────────────────────────────────────────────
 # where: which tool configs hold it today. Phase 4 generates them from here.
 
 [mcp.art-mcp]
 topic = "research"
+why = "Search artworks across museum collections for visual references"
 command = "/usr/local/bin/node"
 args = ["/usr/local/lib/node_modules/art-mcp/dist/index.js"]
 version = "npm art-mcp 0.2.1"
@@ -174,6 +226,7 @@ where = ["claude", "codex"]
 
 [mcp.open-museum]
 topic = "research"
+why = "Search open-access museum collections, with citations and clearance records"
 command = "/usr/local/bin/node"
 args = ["/usr/local/lib/node_modules/open-museum-mcp/dist/server.js"]
 version = "npm open-museum-mcp 0.21.0"
@@ -181,6 +234,7 @@ where = ["claude", "codex"]
 
 [mcp.cosmos]
 topic = "research"
+why = "Browse cosmos.so and build moodboards"
 command = "/usr/local/bin/node"
 args = ["/usr/local/lib/node_modules/cosmos-mcp/dist/index.js"]
 version = "npm cosmos-mcp 0.1.0"
@@ -188,11 +242,13 @@ where = ["claude", "codex"]
 
 [mcp.arena]
 topic = "research"
+why = "Read and curate Are.na channels"
 url = "https://mcp.are.na/mcp"
 where = ["claude", "codex"]
 
 [mcp.agentation]
 topic = "design"
+why = "Read and resolve UI annotations left with the Agentation toolbar"
 command = "/usr/local/bin/agentation-mcp"
 args = ["server"]
 version = "npm agentation-mcp 1.2.0 (global install, pinned)"
@@ -200,12 +256,14 @@ where = ["claude"]
 
 [mcp.blender]
 topic = "3d"
+why = "Drive Blender: inspect scenes, run Python, render"
 command = "/Users/fixed/.local/bin/blender-mcp"
 version = "Blender Lab MCP 1.0.3 (local install)"
 where = ["claude", "codex"]
 
 [mcp.resolve-mcp]
 topic = "video"
+why = "Script DaVinci Resolve: projects, timelines, markers, renders"
 command = "/Users/fixed/.local/bin/resolve-mcp"
 version = "PyPI resolve-mcp 0.1.6 (jenkinsm13)"
 env = ["GEMINI_API_KEY"]
@@ -213,6 +271,7 @@ where = ["claude", "claude-desktop"]
 
 [mcp.resolve-assistant]
 topic = "video"
+why = "Analyse footage with Gemini and build Resolve timelines from it"
 command = "/Users/fixed/.local/bin/resolve-assistant"
 version = "PyPI resolve-assistant 0.1.5 (jenkinsm13)"
 env = ["GEMINI_API_KEY"]
@@ -221,5 +280,16 @@ note = "Key value is still inline in the configs; phase 3 moves it to the Keycha
 
 [mcp.zapier]
 topic = "system"
+why = "Run Zapier actions"
 url = "https://mcp.zapier.com/api/v1/connect"
 where = ["claude (local scope: /Users/fixed)"]
+
+[mcp.node_repl]
+topic = "system"
+why = "Codex app runtime: browser and computer-use bridge (managed by the Codex app)"
+where = ["codex"]
+
+[mcp.computer-use]
+topic = "system"
+why = "Codex computer use (managed by the Codex app; disabled)"
+where = ["codex"]

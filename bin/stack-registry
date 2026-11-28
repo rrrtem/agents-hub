@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+"""stack-registry: write ~/.agents/registry.html from what is actually installed.
+
+Reads the real state of Claude Code, Codex and Claude Desktop (skill folders and
+link views, plugin lists, MCP configs, the claude.ai skill sync, Superset), and
+uses ~/.agents/stack.toml only for topics, "why" notes and pinned sources.
+
+The page is static: no external scripts, no network calls, no secret values
+(MCP env variables and headers are shown by name only).
+
+Usage: stack-registry [--no-codex-cli] [--out PATH]
+"""
+import datetime
+import glob
+import hashlib
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import tomllib
+
+HOME = os.path.expanduser('~')
+HUB = os.path.join(HOME, '.agents')
+LIB = os.path.join(HUB, 'library')
+VIEW_CODEX = os.path.join(HUB, 'skills')
+VIEW_CLAUDE = os.path.join(HOME, '.claude', 'skills')
+CODEX_APP_CLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+OFFICIAL_MARKETPLACES = {'claude-plugins-official', 'anthropic-agent-skills', 'anthropic-plugin-directory',
+                         'openai-bundled', 'openai-primary-runtime', 'openai-curated', 'openai-curated-remote'}
+SECRETISH = re.compile(r'key|token|secret|pass|auth|cookie|bearer', re.I)
+NOW = datetime.datetime.now()
+
+warnings = []  # (level, text) with level in {"risk", "fix", "info"}
+
+
+def warn(level, text):
+    warnings.append((level, text))
+
+
+def tilde(p):
+    return p.replace(HOME, '~') if isinstance(p, str) else p
+
+
+def load_json(p, default=None):
+    try:
+        with open(p) as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def load_toml(p, default=None):
+    try:
+        with open(p, 'rb') as f:
+            return tomllib.load(f)
+    except Exception:
+        return default
+
+
+def frontmatter(skill_md):
+    """Return (name, description) from a SKILL.md YAML front matter (simple parser)."""
+    try:
+        text = open(skill_md, encoding='utf-8', errors='replace').read()
+    except Exception:
+        return None, ''
+    m = re.match(r'^---\s*\n(.*?)\n---', text, re.S)
+    if not m:
+        return None, ''
+    block = m.group(1).splitlines()
+    out = {}
+    i = 0
+    while i < len(block):
+        line = block[i]
+        km = re.match(r'^([A-Za-z_-]+):\s*(.*)$', line)
+        if km:
+            key, val = km.group(1), km.group(2).strip()
+            if val in ('>', '|', '>-', '|-', ''):
+                parts = []
+                i += 1
+                while i < len(block) and (block[i].startswith(' ') or not block[i].strip()):
+                    parts.append(block[i].strip())
+                    i += 1
+                out[key] = ' '.join(p for p in parts if p)
+                continue
+            out[key] = val.strip('"').strip("'")
+        i += 1
+    return out.get('name'), out.get('description', '')
+
+
+def sha(p):
+    try:
+        return hashlib.sha256(open(p, 'rb').read()).hexdigest()
+    except Exception:
+        return None
+
+
+def git(*args):
+    r = subprocess.run(['git', '-C', HUB, *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ''
+
+
+def fmt_date(ts_ms):
+    if not ts_ms:
+        return ''
+    return datetime.datetime.fromtimestamp(ts_ms / 1000).strftime('%Y-%m-%d')
+
+
+CFG = load_toml(os.path.join(HUB, 'stack.toml'), {}) or {}
+TOPICS = CFG.get('topics', [])
+CLAUDE_JSON = load_json(os.path.join(HOME, '.claude.json'), {}) or {}
+USAGE = CLAUDE_JSON.get('skillUsage', {}) or {}
+
+
+def usage_for(name):
+    count, last = 0, 0
+    for key in (name, f'anthropic-skills:{name}'):
+        u = USAGE.get(key)
+        if isinstance(u, dict):
+            count += u.get('usageCount', 0) or 0
+            last = max(last, u.get('lastUsedAt', 0) or 0)
+    return count, last
+
+
+def plugin_topic(name):
+    plugins = CFG.get('plugins', {})
+    if name in plugins:
+        return plugins[name].get('topic')
+    for grp in plugins.values():
+        if name in grp.get('names', []):
+            return grp.get('topic')
+    return None
+
+
+# ── Skills ───────────────────────────────────────────────────────────────
+
+def view_target(view_dir, name):
+    p = os.path.join(view_dir, name)
+    if os.path.islink(p) and os.path.exists(p):
+        return os.path.realpath(p)
+    return None
+
+
+def collect_skills():
+    rows = []
+    cfg_sk = CFG.get('skills', {})
+    excl_claude = set(CFG.get('views', {}).get('claude_exclude', []))
+    synced_dirs = [d for d in glob.glob(os.path.join(VIEW_CLAUDE, 'synced', '*')) if os.path.isdir(d)]
+    synced_root = synced_dirs[0] if synced_dirs else None
+    manifest = load_json(os.path.join(synced_root, 'manifest.json'), {}) if synced_root else {}
+    manifest = {s['name']: s for s in (manifest or {}).get('skills', [])}
+    seen = set()
+
+    for topic in sorted(os.listdir(LIB)) if os.path.isdir(LIB) else []:
+        tdir = os.path.join(LIB, topic)
+        if topic.startswith('.') or not os.path.isdir(tdir):
+            continue
+        for name in sorted(os.listdir(tdir)):
+            sdir = os.path.join(tdir, name)
+            md = os.path.join(sdir, 'SKILL.md')
+            if not os.path.isfile(md):
+                continue
+            seen.add(name)
+            _, desc = frontmatter(md)
+            meta = cfg_sk.get(name)
+            if meta is None:
+                warn('fix', f'Skill <b>{html.escape(name)}</b> is in the library but missing from stack.toml.')
+                meta = {}
+            elif meta.get('topic') and meta['topic'] != topic:
+                warn('fix', f'Skill <b>{html.escape(name)}</b> is in library/{topic} but stack.toml says {meta["topic"]}.')
+            real = os.path.realpath(sdir)
+            in_codex = view_target(VIEW_CODEX, name) == real
+            claude_note = ''
+            in_claude = view_target(VIEW_CLAUDE, name) == real
+            if not in_claude and name in excl_claude and synced_root and os.path.isfile(os.path.join(synced_root, name, 'SKILL.md')):
+                in_claude = True
+                claude_note = 'claude.ai copy'
+                if sha(os.path.join(synced_root, name, 'SKILL.md')) != sha(md):
+                    claude_note = 'claude.ai copy is outdated'
+                    warn('fix', f'<b>{html.escape(name)}</b>: the claude.ai copy differs from the library master. Re-upload it to claude.ai.')
+            source = meta.get('source', '—')
+            version = ''
+            m = re.search(r'@([0-9a-f]{7,40})$', source)
+            if m:
+                version = m.group(1)[:10]
+                source = source[:m.start()]
+            elif source.startswith('link:'):
+                version = 'own repo'
+            else:
+                version = git('log', '-1', '--format=%cs', '--', os.path.relpath(sdir, HUB)) or ''
+            count, last = usage_for(name)
+            rows.append(dict(kind='skill', name=name, topic=topic, why=desc, source=source, version=version,
+                             verified=meta.get('verified', 'own' if meta.get('source') in ('own', 'claude.ai') else '—'),
+                             note=meta.get('note', ''), claude=in_claude, claude_note=claude_note, codex=in_codex,
+                             usage=count, last=last, managed='hub'))
+
+    for name in cfg_sk:
+        if name not in seen:
+            warn('fix', f'stack.toml lists skill <b>{html.escape(name)}</b>, but it is not in the library.')
+
+    acct_topics = CFG.get('account_skills', {})
+    for name, s in sorted(manifest.items()):
+        if name in seen:
+            continue
+        topic = acct_topics.get(name)
+        if not topic:
+            warn('fix', f'claude.ai skill <b>{html.escape(name)}</b> has no topic in stack.toml [account_skills].')
+            topic = 'unsorted'
+        _, desc = frontmatter(os.path.join(synced_root, name, 'SKILL.md'))
+        count, last = usage_for(name)
+        src = 'claude.ai account (Anthropic)' if s.get('source', '').startswith('anthropic') else 'claude.ai account (yours)'
+        rows.append(dict(kind='skill', name=name, topic=topic, why=desc or s.get('description', ''), source=src,
+                         version=(s.get('updatedAt') or '')[:10], verified='managed by Anthropic', note='',
+                         claude=True, claude_note='claude.ai sync', codex=False, usage=count, last=last, managed='claude.ai'))
+
+    sysdir = os.path.join(HOME, '.codex', 'skills', '.system')
+    for d in sorted(glob.glob(os.path.join(sysdir, '*'))):
+        md = os.path.join(d, 'SKILL.md')
+        if os.path.isfile(md):
+            name = os.path.basename(d)
+            _, desc = frontmatter(md)
+            rows.append(dict(kind='skill', name=name, topic=acct_topics.get(name, 'system'), why=desc,
+                             source='Codex built-in', version='', verified='managed by OpenAI', note='',
+                             claude=False, claude_note='', codex=True, usage=None, last=0, managed='codex'))
+
+    ss_claude = glob.glob(os.path.join(VIEW_CLAUDE, 'superset', 'skills', '*', 'SKILL.md'))
+    ss_codex = glob.glob(os.path.join(VIEW_CODEX, 'superset-*', 'SKILL.md'))
+    if ss_claude or ss_codex:
+        names = sorted({os.path.basename(os.path.dirname(p)) for p in ss_claude})
+        rows.append(dict(kind='skill', name='superset (app)', topic=plugin_topic('superset') or 'dev',
+                         why=f'{max(len(ss_claude), len(ss_codex))} skills written by the Superset app: ' + ', '.join(names),
+                         source='Superset app', version='', verified='app-managed, scanned only', note='Pre-approves Bash(superset:*) and, in some skills, curl, git and gh',
+                         claude=bool(ss_claude), claude_note='', codex=bool(ss_codex), usage=None, last=0, managed='superset'))
+
+    # view hygiene
+    for vdir in (VIEW_CODEX, VIEW_CLAUDE):
+        for entry in sorted(os.listdir(vdir)) if os.path.isdir(vdir) else []:
+            p = os.path.join(vdir, entry)
+            if os.path.islink(p) and not os.path.exists(p):
+                warn('fix', f'Broken link {html.escape(tilde(p))}. Run <code>stack-links</code>.')
+            elif os.path.isdir(p) and not os.path.islink(p) and entry not in ('synced', 'superset') and not entry.startswith(('superset-', '.')):
+                warn('risk', f'Real folder {html.escape(tilde(p))} sits in a generated view: it is outside the hub and untracked.')
+    stale = [r['name'] for r in rows if r['managed'] == 'hub' and (not r['last'] or (NOW - datetime.datetime.fromtimestamp(r['last'] / 1000)).days > 90)]
+    if stale:
+        warn('info', 'Not used in Claude for 90+ days (archive candidates; Codex usage is not recorded): ' + ', '.join(f'<b>{html.escape(n)}</b>' for n in stale) + '.')
+    return rows
+
+
+# ── Plugins ──────────────────────────────────────────────────────────────
+
+def plugin_dir_info(root, manifest_dir):
+    pj = load_json(os.path.join(root, manifest_dir, 'plugin.json'), {}) or {}
+    desc = pj.get('description') or (pj.get('interface') or {}).get('shortDescription', '')
+    skills = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(root, 'skills', '*', 'SKILL.md')))
+    hooks = set()
+    for hf in (os.path.join(root, 'hooks', 'hooks.json'),):
+        h = (load_json(hf, {}) or {}).get('hooks') or {}
+        hooks |= set(h.keys()) if isinstance(h, dict) else set()
+    if isinstance(pj.get('hooks'), dict):
+        hooks |= set(pj['hooks'].keys())
+    mcp = load_json(os.path.join(root, '.mcp.json'), {}) or {}
+    mcp = mcp.get('mcpServers', mcp) if isinstance(mcp, dict) else {}
+    return desc, skills, sorted(hooks), mcp
+
+
+def codex_plugins(use_cli):
+    out = {}
+    if use_cli:
+        exe = CODEX_APP_CLI if os.path.exists(CODEX_APP_CLI) else 'codex'
+        try:
+            r = subprocess.run([exe, 'plugin', 'list'], capture_output=True, text=True, timeout=120)
+            for line in r.stdout.splitlines():
+                m = re.match(r'^(\S+)@(\S+)\s+installed, (enabled|disabled)\s+(\S+)\s+(\S+)', line)
+                if m:
+                    name, mkt, state, ver, loc = m.groups()
+                    out[name] = dict(marketplace=mkt, enabled=state == 'enabled', version=ver, loc=loc)
+        except Exception as e:
+            warn('info', f'Could not run the Codex plugin list ({html.escape(type(e).__name__)}); Codex plugins come from config.toml only.')
+    if not out:
+        cfg = load_toml(os.path.join(HOME, '.codex', 'config.toml'), {}) or {}
+        for key, v in (cfg.get('plugins') or {}).items():
+            name, _, mkt = key.partition('@')
+            out[name] = dict(marketplace=mkt, enabled=bool(v.get('enabled')), version='?', loc='')
+    for name, p in out.items():
+        roots = []
+        if p['loc'].startswith('/'):
+            roots.append(p['loc'])
+        roots += sorted(glob.glob(os.path.join(HOME, '.codex', 'plugins', 'cache', p['marketplace'], name, '*')), reverse=True)
+        p['desc'], p['skills'] = '', []
+        for root in roots:
+            if os.path.isdir(os.path.join(root, '.codex-plugin')):
+                p['desc'], p['skills'], _, _ = plugin_dir_info(root, '.codex-plugin')
+                break
+    return out
+
+
+def collect_plugins(use_cli):
+    rows = {}
+    installed = (load_json(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'), {}) or {}).get('plugins', {})
+    settings = load_json(os.path.join(HOME, '.claude', 'settings.json'), {}) or {}
+    enabled = settings.get('enabledPlugins', {})
+    known = load_json(os.path.join(HOME, '.claude', 'plugins', 'known_marketplaces.json'), {}) or {}
+    claude_mcp_from_plugins = {}
+    third_party_hooks = []
+    for key, entries in installed.items():
+        name, _, mkt = key.partition('@')
+        e = entries[0]
+        desc, skills, hooks, mcp = plugin_dir_info(e.get('installPath', ''), '.claude-plugin')
+        auto = (known.get(mkt) or {}).get('autoUpdate')
+        third = mkt not in OFFICIAL_MARKETPLACES
+        if third and auto:
+            warn('risk', f'Third-party marketplace <b>{html.escape(mkt)}</b> has auto-update on: new versions of <b>{html.escape(name)}</b> install without review.')
+        if third and hooks and enabled.get(key):
+            third_party_hooks.append(name)
+        if enabled.get(key):
+            for sname, sdef in mcp.items():
+                claude_mcp_from_plugins[sname] = dict(sdef, _plugin=name)
+        rows[name] = dict(name=name, why=desc, skills=skills, claude=dict(version=e.get('version', ''), marketplace=mkt,
+                          enabled=bool(enabled.get(key)), hooks=hooks, auto=auto, third=third), codex=None)
+    for d in glob.glob(os.path.join(HOME, '.claude', 'plugins', 'synced', '*', '*')):
+        if os.path.isdir(os.path.join(d, '.claude-plugin')):
+            name = os.path.basename(d)
+            desc, skills, hooks, _ = plugin_dir_info(d, '.claude-plugin')
+            rows.setdefault(name, dict(name=name, why=desc, skills=skills, codex=None))['claude'] = dict(
+                version='claude.ai', marketplace='claude.ai sync', enabled=True, hooks=hooks, auto=None, third=False)
+    for name, p in codex_plugins(use_cli).items():
+        row = rows.setdefault(name, dict(name=name, why=p['desc'], skills=p['skills'], claude=None))
+        if not row.get('why'):
+            row['why'] = p['desc']
+        row['codex'] = dict(version=p['version'], marketplace=p['marketplace'], enabled=p['enabled'],
+                            third=p['marketplace'] not in OFFICIAL_MARKETPLACES)
+    out = []
+    for name, r in sorted(rows.items()):
+        topic = plugin_topic(name)
+        if not topic:
+            warn('fix', f'Plugin <b>{html.escape(name)}</b> has no topic in stack.toml.')
+            topic = 'unsorted'
+        meta = CFG.get('plugins', {}).get(name, {})
+        if meta.get('why'):
+            r['why'] = meta['why']
+        r['topic'] = topic
+        r['note'] = meta.get('note', '')
+        if meta.get('upstream') and r.get('claude') and r.get('codex') and r['claude']['version'] != r['codex']['version']:
+            warn('info', f'<b>{html.escape(name)}</b>: Claude has {html.escape(r["claude"]["version"])}, Codex has {html.escape(r["codex"]["version"])} (same upstream).')
+        out.append(r)
+    if third_party_hooks:
+        warn('info', 'Third-party plugins that run their own code at every Claude session: ' + ', '.join(f'<b>{html.escape(n)}</b>' for n in third_party_hooks) + '.')
+    return out, claude_mcp_from_plugins
+
+
+# ── MCP servers ──────────────────────────────────────────────────────────
+
+def describe_server(d):
+    if d.get('url'):
+        how = d['url']
+    else:
+        how = ' '.join([d.get('command', '')] + [str(a) for a in d.get('args', [])])
+    env = d.get('env') or {}
+    headers = d.get('headers') or d.get('http_headers') or {}
+    names = sorted(list(env.keys()) + [f'header {h}' for h in headers.keys()] + list(d.get('env_vars', []) or []))
+    inline = [k for k, v in list(env.items()) + list(headers.items()) if SECRETISH.search(k) and isinstance(v, str) and v and '${' not in v]
+    return tilde(how.strip()), names, inline
+
+
+def collect_mcp(plugin_mcp):
+    rows = {}
+
+    def add(name, tool, scope, d, config_file):
+        how, names, inline = describe_server(d)
+        r = rows.setdefault(name, dict(name=name, how=how, secrets=set(), tools={}))
+        r['tools'].setdefault(tool, []).append(scope)
+        r['secrets'] |= set(names)
+        for k in inline:
+            warn('risk', f'MCP <b>{html.escape(name)}</b>: {html.escape(k)} is stored in plain text in {html.escape(config_file)}. Phase 3 moves it to the Keychain.')
+
+    for name, d in (CLAUDE_JSON.get('mcpServers') or {}).items():
+        add(name, 'claude', 'user', d, '~/.claude.json')
+    for proj, v in (CLAUDE_JSON.get('projects') or {}).items():
+        for name, d in (v.get('mcpServers') or {}).items():
+            if os.path.isdir(proj):
+                add(name, 'claude', f'project {tilde(proj)}', d, '~/.claude.json')
+            else:
+                warn('info', f'Dead Claude MCP entry <b>{html.escape(name)}</b> for {html.escape(tilde(proj))} (folder no longer exists; never loads).')
+    for name, d in plugin_mcp.items():
+        add(name, 'claude', f'plugin {d["_plugin"]}', d, 'plugin')
+        rows[name]['plugin'] = d['_plugin']
+    codex_cfg = load_toml(os.path.join(HOME, '.codex', 'config.toml'), {}) or {}
+    for name, d in (codex_cfg.get('mcp_servers') or {}).items():
+        scope = 'user' if d.get('enabled', True) else 'user (disabled)'
+        add(name, 'codex', scope, d, '~/.codex/config.toml')
+    desk = load_json(os.path.join(HOME, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'), {}) or {}
+    for name, d in (desk.get('mcpServers') or {}).items():
+        add(name, 'desktop', 'app', d, 'claude_desktop_config.json')
+
+    cfg_mcp = CFG.get('mcp', {})
+    out = []
+    for name, r in sorted(rows.items()):
+        meta = cfg_mcp.get(name, {})
+        topic = meta.get('topic') or (plugin_topic(r['plugin']) if r.get('plugin') else None)
+        if not topic:
+            warn('fix', f'MCP server <b>{html.escape(name)}</b> is installed but missing from stack.toml.')
+            topic = 'unsorted'
+        r.update(topic=topic, why=meta.get('why', f'From the {r["plugin"]} plugin' if r.get('plugin') else ''),
+                 version=meta.get('version', ''), note=meta.get('note', ''), secrets=sorted(r['secrets']))
+        out.append(r)
+    for name in cfg_mcp:
+        if name not in rows:
+            warn('fix', f'stack.toml lists MCP server <b>{html.escape(name)}</b>, but no tool config has it.')
+    return out
+
+
+# ── Hub state ────────────────────────────────────────────────────────────
+
+def hub_state():
+    status = git('status', '--porcelain')
+    last = git('log', '-1', '--format=%h · %cs · %s')
+    if status:
+        n = len(status.splitlines())
+        warn('risk', f'{n} change(s) in ~/.agents are not committed. If you did not make them, review with <code>git -C ~/.agents status</code> before committing.')
+    archive = []
+    for p in sorted(glob.glob(os.path.join(HUB, '_archive', '**', '*'), recursive=True)):
+        if os.path.isfile(p):
+            st = os.stat(p)
+            archive.append((os.path.relpath(p, os.path.join(HUB, '_archive')), st.st_size, datetime.datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d')))
+    return last, archive
+
+
+# ── HTML ─────────────────────────────────────────────────────────────────
+
+CSS = """
+:root{--bg:#fbfbfa;--fg:#1c1c1a;--muted:#6b6a65;--line:#e6e4de;--card:#fff;--chip:#f0eee8;--chip-on:#1c1c1a;--chip-on-fg:#fff;
+--ok:#1f7a4d;--no:#b3b0a7;--risk:#b42318;--risk-bg:#fdecea;--fix:#8a5a00;--fix-bg:#fdf3dc;--info:#2a5db0;--info-bg:#eaf1fb;}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe6;--muted:#9c9a92;--line:#2c2b28;--card:#1d1d1b;--chip:#262522;
+--chip-on:#ecebe6;--chip-on-fg:#161615;--ok:#5cc28f;--no:#5a5852;--risk:#ff8a80;--risk-bg:#3a1d1a;--fix:#f0c060;--fix-bg:#342a14;--info:#8ab4f8;--info-bg:#1b2738;}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
+main{max-width:1280px;margin:0 auto;padding:28px 16px 64px}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:32px 0 8px}
+.sub{color:var(--muted);margin:0 0 20px}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}.stat b{font-size:18px;display:block}
+.warn{border-radius:10px;padding:8px 12px;margin:6px 0}.warn.risk{background:var(--risk-bg);color:var(--risk)}.warn.fix{background:var(--fix-bg);color:var(--fix)}
+.warn.info{background:var(--info-bg);color:var(--info)}.warn b{font-weight:600}
+.bar{position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:2;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{border:0;background:var(--chip);color:var(--fg);border-radius:999px;padding:4px 10px;font:inherit;cursor:pointer}.chip.on{background:var(--chip-on);color:var(--chip-on-fg)}
+input[type=search]{flex:1;min-width:180px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:6px 10px;font:inherit}
+.sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.tbl{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}td.name{font-weight:600;white-space:nowrap}td.why{max-width:460px}td.why details summary{cursor:pointer;list-style:none}
+td.why details summary::-webkit-details-marker{display:none}.small{font-size:12px;color:var(--muted)}.ok{color:var(--ok);font-weight:600}.no{color:var(--no)}
+.tag{display:inline-block;background:var(--chip);border-radius:6px;padding:1px 6px;font-size:12px;margin:1px 2px 1px 0}.tag.risk{background:var(--risk-bg);color:var(--risk)}
+.tag.fix{background:var(--fix-bg);color:var(--fix)}code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}footer{color:var(--muted);margin-top:28px;font-size:12px}
+.hidden{display:none}
+"""
+
+JS = """
+(function(){var topic='all',tool='all',q='';
+function apply(){document.querySelectorAll('tr[data-topic]').forEach(function(r){
+var ok=(topic==='all'||r.dataset.topic===topic)&&(tool==='all'||(' '+r.dataset.tools+' ').indexOf(' '+tool+' ')>=0)&&(!q||r.dataset.text.indexOf(q)>=0);
+r.classList.toggle('hidden',!ok);});}
+document.querySelectorAll('[data-topic-chip]').forEach(function(b){b.addEventListener('click',function(){topic=b.dataset.topicChip;
+document.querySelectorAll('[data-topic-chip]').forEach(function(x){x.classList.toggle('on',x===b)});apply();});});
+document.querySelectorAll('[data-tool-chip]').forEach(function(b){b.addEventListener('click',function(){tool=b.dataset.toolChip;
+document.querySelectorAll('[data-tool-chip]').forEach(function(x){x.classList.toggle('on',x===b)});apply();});});
+document.getElementById('q').addEventListener('input',function(e){q=e.target.value.toLowerCase();apply();});})();
+"""
+
+
+def e(s):
+    return html.escape('' if s is None else str(s))
+
+
+def why_cell(text, note=''):
+    text = (text or '').strip()
+    short = text if len(text) <= 160 else text[:157].rsplit(' ', 1)[0] + '…'
+    body = f'<details><summary>{e(short)}</summary><div class="small">{e(text)}</div></details>' if short != text else e(text)
+    if note:
+        body += f'<div class="small">{e(note)}</div>'
+    return f'<td class="why">{body}</td>'
+
+
+def yes(on, sub=''):
+    if on:
+        return f'<td><span class="ok">✓</span>{"<div class=small>" + e(sub) + "</div>" if sub else ""}</td>'
+    return '<td><span class="no">—</span></td>'
+
+
+def row_attrs(topic, tools, text):
+    return f'data-topic="{e(topic)}" data-tools="{e(" ".join(tools))}" data-text="{e(text.lower())}"'
+
+
+def render(skills, plugins, mcp, last_commit, archive, out_path):
+    topics_present = [t for t in TOPICS if any(r['topic'] == t for r in skills + plugins + mcp)]
+    extra = sorted({r['topic'] for r in skills + plugins + mcp} - set(TOPICS))
+    chips = ''.join(f'<button class="chip" data-topic-chip="{e(t)}">{e(t)}</button>' for t in topics_present + extra)
+    level_order = {'risk': 0, 'fix': 1, 'info': 2}
+    warn_html = ''.join(f'<div class="warn {lvl}">{txt}</div>' for lvl, txt in sorted(set(warnings), key=lambda w: level_order[w[0]]))
+    if not warn_html:
+        warn_html = '<div class="warn info">No warnings.</div>'
+
+    srows = []
+    for r in sorted(skills, key=lambda r: (TOPICS.index(r['topic']) if r['topic'] in TOPICS else 99, r['name'])):
+        tools = [t for t, on in (('claude', r['claude']), ('codex', r['codex'])) if on]
+        if r['usage'] is None:
+            use = '<td class="small">n/a</td>'
+        else:
+            stale = r['managed'] == 'hub' and (not r['last'] or (NOW - datetime.datetime.fromtimestamp(r['last'] / 1000)).days > 90)
+            stale_tag = '<span class="tag fix">90d+ unused</span>' if stale else ''
+            use = f'<td>{r["usage"]}<div class="small">{e(fmt_date(r["last"]) or "never")}</div>{stale_tag}</td>'
+        ver = f'<div class="small"><code>{e(r["version"])}</code></div>' if r['version'] else ''
+        srows.append(f'<tr {row_attrs(r["topic"], tools, r["name"] + " " + (r["why"] or "") + " " + r["source"])}>'
+                     f'<td class="name">{e(r["name"])}</td>{why_cell(r["why"], r["note"])}<td><span class="tag">{e(r["topic"])}</span></td>'
+                     f'<td>{e(r["source"])}{ver}</td>{yes(r["claude"], r["claude_note"])}{yes(r["codex"])}'
+                     f'<td class="small">{e(r["verified"])}</td>{use}</tr>')
+
+    prows = []
+    for r in sorted(plugins, key=lambda r: (TOPICS.index(r['topic']) if r['topic'] in TOPICS else 99, r['name'])):
+        c, x = r.get('claude'), r.get('codex')
+        tools = [t for t, v in (('claude', c), ('codex', x)) if v and v.get('enabled')]
+        cc = yes(c and c['enabled'], f'{c["version"]} · {c["marketplace"]}' if c else '') if c else '<td><span class="no">—</span></td>'
+        if c and not c['enabled']:
+            cc = f'<td class="small">installed, off<div>{e(c["version"])}</div></td>'
+        xc = yes(x and x['enabled'], f'{x["version"]} · {x["marketplace"]}' if x else '') if x else '<td><span class="no">—</span></td>'
+        hooks = c['hooks'] if c else []
+        third = (c and c.get('third')) or (x and x.get('third'))
+        hook_cell = ''.join(f'<span class="tag {"risk" if third else ""}">{e(h)}</span>' for h in hooks) or '<span class="no">—</span>'
+        auto = c.get('auto') if c else None
+        auto_cell = '<span class="tag risk">on</span>' if (auto and third) else ('on' if auto else '<span class="no">off</span>')
+        skills_note = f'{len(r["skills"])} skills: ' + ', '.join(r['skills']) if r.get('skills') else ''
+        prows.append(f'<tr {row_attrs(r["topic"], tools, r["name"] + " " + (r.get("why") or "") + " " + skills_note)}>'
+                     f'<td class="name">{e(r["name"])}{"<div class=small>third-party</div>" if third else ""}</td>'
+                     f'{why_cell(r.get("why"), " · ".join(filter(None, [r.get("note"), skills_note])))}<td><span class="tag">{e(r["topic"])}</span></td>'
+                     f'{cc}{xc}<td>{hook_cell}</td><td>{auto_cell}</td></tr>')
+
+    mrows = []
+    for r in sorted(mcp, key=lambda r: (TOPICS.index(r['topic']) if r['topic'] in TOPICS else 99, r['name'])):
+        t = r['tools']
+        tools = list(t.keys())
+        secrets = ''.join(f'<span class="tag">{e(s)}</span>' for s in r['secrets']) or '<span class="no">—</span>'
+        mrows.append(f'<tr {row_attrs(r["topic"], tools, r["name"] + " " + r["why"] + " " + r["how"])}>'
+                     f'<td class="name">{e(r["name"])}</td>{why_cell(r["why"], r["note"])}<td><span class="tag">{e(r["topic"])}</span></td>'
+                     f'<td class="small"><code>{e(r["how"])}</code>{"<div>" + e(r["version"]) + "</div>" if r["version"] else ""}</td>'
+                     f'{yes("claude" in t, ", ".join(t.get("claude", [])))}{yes("codex" in t, ", ".join(t.get("codex", [])))}'
+                     f'{yes("desktop" in t)}<td>{secrets}</td></tr>')
+
+    arows = ''.join(f'<tr><td><code>{e(p)}</code></td><td class="small">{s / 1024:.1f} KB</td><td class="small">{e(d)}</td></tr>' for p, s, d in archive)
+    n_claude = sum(1 for r in skills if r['claude'])
+    n_codex = sum(1 for r in skills if r['codex'])
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>AI stack registry</title><style>{CSS}</style></head><body><main>
+<h1>AI stack registry</h1>
+<p class="sub">What Claude Code and Codex actually have installed, generated {NOW.strftime('%Y-%m-%d %H:%M')} from the real files. Hub: <code>~/.agents</code> · last commit {e(last_commit) or '—'}</p>
+<div class="stats"><div class="stat"><b>{len(skills)}</b>skills</div><div class="stat"><b>{n_claude}</b>in Claude</div><div class="stat"><b>{n_codex}</b>in Codex</div>
+<div class="stat"><b>{len(plugins)}</b>plugins</div><div class="stat"><b>{len(mcp)}</b>MCP servers</div><div class="stat"><b>{len(archive)}</b>archived files</div></div>
+<h2>Needs attention</h2>{warn_html}
+<div class="bar"><button class="chip on" data-topic-chip="all">all topics</button>{chips}<span class="sep"></span>
+<button class="chip on" data-tool-chip="all">any tool</button><button class="chip" data-tool-chip="claude">Claude</button><button class="chip" data-tool-chip="codex">Codex</button><button class="chip" data-tool-chip="desktop">Desktop</button>
+<input id="q" type="search" placeholder="Search name or purpose"></div>
+<h2>Skills</h2><div class="tbl"><table><thead><tr><th>Skill</th><th>What it's for</th><th>Topic</th><th>Source · version</th><th>Claude</th><th>Codex</th><th>Checked</th><th>Claude uses</th></tr></thead><tbody>{''.join(srows)}</tbody></table></div>
+<h2>Plugins</h2><div class="tbl"><table><thead><tr><th>Plugin</th><th>What it's for</th><th>Topic</th><th>Claude</th><th>Codex</th><th>Runs code at</th><th>Auto-update</th></tr></thead><tbody>{''.join(prows)}</tbody></table></div>
+<h2>MCP servers</h2><div class="tbl"><table><thead><tr><th>Server</th><th>What it's for</th><th>Topic</th><th>How it runs</th><th>Claude Code</th><th>Codex</th><th>Desktop</th><th>Secrets (names only)</th></tr></thead><tbody>{''.join(mrows)}</tbody></table></div>
+<p class="small">Not listed: claude.ai account connectors (Notion, Gmail, Calendar, Drive, Granola and others). They live in your claude.ai account, not in local files.</p>
+<h2>Archive</h2><div class="tbl"><table><thead><tr><th>File in ~/.agents/_archive</th><th>Size</th><th>Date</th></tr></thead><tbody>{arows}</tbody></table></div>
+<footer>Regenerate: <code>~/.agents/bin/stack-registry</code>. Usage counts come from Claude Code only; Codex does not record skill usage. This page makes no network requests.</footer>
+</main><script>{JS}</script></body></html>"""
+    tmp = out_path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(page)
+    os.replace(tmp, out_path)
+
+
+def main():
+    use_cli = '--no-codex-cli' not in sys.argv
+    out = os.path.join(HUB, 'registry.html')
+    if '--out' in sys.argv:
+        out = sys.argv[sys.argv.index('--out') + 1]
+    skills = collect_skills()
+    plugins, plugin_mcp = collect_plugins(use_cli)
+    mcp = collect_mcp(plugin_mcp)
+    last, archive = hub_state()
+    render(skills, plugins, mcp, last, archive, out)
+    risk = sum(1 for w in set(warnings) if w[0] == 'risk')
+    print(f'wrote {tilde(out)}: {len(skills)} skills, {len(plugins)} plugins, {len(mcp)} MCP servers, '
+          f'{len(set(warnings))} warnings ({risk} risk)')
+
+
+if __name__ == '__main__':
+    main()

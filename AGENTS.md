@@ -9,7 +9,8 @@ The user writes in Russian. Always respond and work in English — thinking, too
 ## Skills, plugins and MCP servers: the hub
 
 - The single source of truth is `~/.agents` (a local git repo, no remote).
-- Skills live in `~/.agents/library/<topic>/<skill>/`. The topics are research, texts, thinking, design, 3d, video, publishing, dev and system.
+- Skills live in `~/.agents/library/<topic>/<skill>/`. The topics are research, texts, docs, thinking, design, 3d, video, publishing, dev and system.
+- `~/.agents/registry.html` shows everything installed in Claude Code and Codex, by topic, with warnings. Regenerate it with `~/.agents/bin/stack-registry`.
 - `~/.agents/skills/` (read by Codex) and `~/.claude/skills/` (read by Claude Code) are generated views made of links. After adding, moving or removing a library skill, run `~/.agents/bin/stack-links`. Never put a real skill folder into either view.
 - `~/.agents/stack.toml` records every skill, plugin and MCP server with its topic, source and pinned version. Keep it in sync with any change.
 - Retired skills are packed into `~/.agents/_archive/<topic>/<name>-<date>.tgz`, not deleted.

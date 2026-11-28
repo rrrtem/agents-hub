@@ -9,7 +9,7 @@ One source of truth for skills, plugins, MCP servers and shared instructions, us
 - **Copies:** project repos get copies only for cloud agents (`stack export`). Each copy holds a `.stack-export.json` marker. Edits made in a copy come back only through `stack import` and your approval. Skills uploaded to claude.ai are copies too: re-upload after a change. The rules for agents are in `AGENTS.md`, under "Skills: one master, copies only for the cloud".
 - **Anything from outside** (GitHub, other folders) goes to `.quarantine/` and is scanned. Only `stack approve`, run by you in your terminal, installs it.
 - **Safety net:**
-  - every change is a git commit in this folder;
+  - every change is a git commit in this folder, pushed to the private GitHub backup `rrrtem/agents-hub` (push only; see "Backup and cloud sessions");
   - `stack check` reports uncommitted changes, drift, secrets in plain text and missing guard rules;
   - MCP secrets live in the macOS Keychain, not in config files.
 - **Inventory:** `stack.toml` lists what is installed and why. `registry.html` shows the same live. The history and the reasons behind the setup are in `~/Documents/skills-mcp-audit-2026-11-27.md`.

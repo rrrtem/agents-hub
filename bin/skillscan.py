@@ -15,7 +15,9 @@ import sys
 
 TEXT_EXT = {'.md', '.txt', '.py', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.sh', '.bash', '.zsh',
             '.json', '.yaml', '.yml', '.toml', '.html', '.rb', '.ps1', '.cmd', '.bat', ''}
+# Folders `stack` never copies into the library; reported if present, not scanned.
 SKIP_DIRS = {'.git', 'node_modules', '__pycache__'}
+ASSET_EXT = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.pdf', '.woff', '.woff2', '.ttf', '.otf', '.mp4', '.mov', '.webm'}
 MAX_BYTES = 2_000_000
 MAX_HITS_PER_RULE_PER_FILE = 20
 
@@ -53,18 +55,24 @@ def scan(root):
                 dns.remove(d)
             elif d in SKIP_DIRS:
                 dns.remove(d)
+                findings.append(('medium' if d == 'node_modules' else 'low', 'skipped-folder',
+                                 os.path.relpath(p, root), 'not scanned; `stack` does not copy it into the library'))
         for fn in fns:
             p = os.path.join(dp, fn)
             rel = os.path.relpath(p, root)
             if os.path.islink(p):
                 links.append(p)
                 continue
-            if os.access(p, os.X_OK):
-                findings.append(('low', 'executable-file', rel, 'file is executable'))
             ext = os.path.splitext(fn)[1].lower()
-            if ext not in TEXT_EXT:
-                findings.append(('low', 'binary-or-unknown', rel, f'not scanned ({ext or "no extension"})'))
+            if ext in ASSET_EXT:
+                findings.append(('low', 'asset', rel, f'not scanned ({ext})'))
                 continue
+            if ext not in TEXT_EXT:
+                sev = 'medium' if os.access(p, os.X_OK) else 'low'
+                findings.append((sev, 'binary-or-unknown', rel, f'not scanned ({ext or "no extension"})' + (', executable' if sev == 'medium' else '')))
+                continue
+            if os.access(p, os.X_OK):
+                findings.append(('low', 'executable-script', rel, 'executable text file (scanned)'))
             try:
                 if os.path.getsize(p) > MAX_BYTES:
                     findings.append(('medium', 'too-large', rel, 'over 2 MB, not scanned'))

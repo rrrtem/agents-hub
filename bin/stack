@@ -200,8 +200,42 @@ def git_at(path, *args):
     return run(['git', '-C', path, *args]).stdout.strip()
 
 
+NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+COPY_IGNORE = ('.git', '.DS_Store', '__pycache__', 'node_modules')
+
+
+def safe_name(name, what='skill name'):
+    """Names become path parts; allow only plain names (no '/', no '..', no leading dot)."""
+    if not isinstance(name, str) or not NAME_RE.match(name) or '..' in name:
+        die(f'invalid {what}: {name!r} (letters, digits, ".", "_", "-"; must start with a letter or digit)')
+    return name
+
+
+def safe_topic(topic):
+    safe_name(topic, 'topic')
+    if topic not in topics():
+        die(f'unknown topic "{topic}"; topics: {", ".join(topics())}')
+    return topic
+
+
+def inside(path, root):
+    path, root = os.path.realpath(path), os.path.realpath(root)
+    return path == root or path.startswith(root + os.sep)
+
+
 def copy_skill(src_dir, dest):
-    shutil.copytree(src_dir, dest, symlinks=True, ignore=shutil.ignore_patterns('.git', '.DS_Store', '__pycache__'))
+    """Copy a skill folder for staging. Refuses links that leave the folder (they could
+    pull in local secrets) and drops folders the scanner does not read."""
+    for dp, dns, fns in os.walk(src_dir, followlinks=False):
+        for n in dns + fns:
+            p = os.path.join(dp, n)
+            if os.path.islink(p) and not inside(p, src_dir):
+                die(f'refusing to stage: {os.path.relpath(p, src_dir)} links outside the skill folder (-> {os.readlink(p)})')
+    present = {d for _, dns, _ in os.walk(src_dir) for d in dns}
+    dropped = [d for d in ('node_modules', '__pycache__') if d in present]
+    shutil.copytree(src_dir, dest, symlinks=True, ignore=shutil.ignore_patterns(*COPY_IGNORE))
+    if dropped:
+        print(f'note: not copied (never installed): {", ".join(dropped)}')
 
 
 def stage(meta, skill_dir):
@@ -217,16 +251,34 @@ def stage(meta, skill_dir):
     print(f'To drop it:                            stack discard {meta["id"]}')
 
 
+def _cleanup_partial():
+    """Remove staging folders that never got their meta.json (a failed add or update)."""
+    if not os.path.isdir(QUAR):
+        return
+    for d in os.listdir(QUAR):
+        p = os.path.join(QUAR, d)
+        if d != 'backups' and os.path.isdir(p) and not os.path.exists(os.path.join(p, 'meta.json')):
+            shutil.rmtree(p, ignore_errors=True)
+
+
 def cmd_add(args):
+    try:
+        return _cmd_add(args)
+    except BaseException:
+        _cleanup_partial()
+        raise
+
+
+def _cmd_add(args):
     if not args or '--topic' not in args:
         die('usage: stack add <source> --topic T [--name N] [--path SUBDIR]')
     src = args[0]
-    topic = args[args.index('--topic') + 1]
-    if topic not in topics():
-        die(f'unknown topic "{topic}"; topics: {", ".join(topics())}')
+    topic = safe_topic(args[args.index('--topic') + 1])
     sub = args[args.index('--path') + 1] if '--path' in args else ''
+    if os.path.isabs(sub) or '..' in sub.split('/'):
+        die(f'--path must be a relative folder inside the repo: {sub!r}')
     kind, ref = parse_source(src)
-    sid = f'{datetime.datetime.now():%Y%m%d-%H%M%S}-add'
+    sid = f'{datetime.datetime.now():%Y%m%d-%H%M%S-%f}-add'
     work = os.path.join(QUAR, sid)
     os.makedirs(work)
     if kind == 'github':
@@ -236,10 +288,16 @@ def cmd_add(args):
     else:
         base = os.path.join(ref, sub)
         source = f'local:{ref}'
+    if kind == 'github' and not inside(base, os.path.join(work, 'repo')):
+        shutil.rmtree(work)
+        die('--path leaves the downloaded repo')
     if not os.path.isfile(os.path.join(base, 'SKILL.md')):
         shutil.rmtree(work)
         die(f'no SKILL.md in {base}; pass --path to the skill folder inside the repo')
     name = args[args.index('--name') + 1] if '--name' in args else (frontmatter_name(os.path.join(base, 'SKILL.md')) or os.path.basename(base.rstrip('/')))
+    if not NAME_RE.match(name or '') or '..' in name:
+        shutil.rmtree(work)
+        safe_name(name)
     if find_skill(name)[0]:
         shutil.rmtree(work)
         die(f'a skill named "{name}" already exists; use stack update or pick --name')
@@ -250,17 +308,26 @@ def cmd_add(args):
 
 
 def cmd_update(args):
+    try:
+        return _cmd_update(args)
+    except BaseException:
+        _cleanup_partial()
+        raise
+
+
+def _cmd_update(args):
     cfg = manifest()
     names = args or [n for n, s in cfg.get('skills', {}).items() if str(s.get('source', '')).startswith('github:') and '@' in s['source']]
     staged_any = False
     for name in names:
+        safe_name(name)
         s = cfg.get('skills', {}).get(name, {})
         m = re.match(r'^github:([^/]+/[^/@]+)(?:/([^@]+))?@([0-9a-f]+)$', str(s.get('source', '')))
         if not m:
             print(f'{name}: not a pinned GitHub skill, skipped')
             continue
         repo, sub, pinned = m.group(1), m.group(2) or '', m.group(3)
-        sid = f'{datetime.datetime.now():%Y%m%d-%H%M%S}-update-{name}'
+        sid = f'{datetime.datetime.now():%Y%m%d-%H%M%S-%f}-update-{name}'
         work = os.path.join(QUAR, sid)
         os.makedirs(work)
         head = clone(repo, os.path.join(work, 'repo'))
@@ -278,7 +345,7 @@ def cmd_update(args):
         shutil.rmtree(os.path.join(work, 'repo'), ignore_errors=True)
         topic, cur = find_skill(name)
         print(f'\n{name}: {pinned} -> {head[:10]}')
-        diff = run(['diff', '-ru', '-x', '.DS_Store', cur, skill_dir], check=False).stdout
+        diff = run(['diff', '-ru', '--no-dereference', '-x', '.DS_Store', cur, skill_dir], check=False).stdout
         print(diff[:4000] + ('\n… diff truncated' if len(diff) > 4000 else ''))
         stage(dict(id=sid, action='update', name=name, topic=topic,
                    source=f'github:{repo}' + (f'/{sub}' if sub else '') + f'@{head[:10]}', staged=TODAY), skill_dir)
@@ -299,10 +366,18 @@ def cmd_staged(_args):
         print('nothing staged')
 
 
+def staged_dir(sid):
+    safe_name(sid, 'staged ID')
+    p = os.path.join(QUAR, sid)
+    if not inside(p, QUAR) or not os.path.isfile(os.path.join(p, 'meta.json')):
+        die(f'no staged item {sid}')
+    return p
+
+
 def cmd_discard(args):
     if not args:
         die('usage: stack discard <ID>')
-    p = os.path.join(QUAR, args[0])
+    p = staged_dir(args[0])
     if not os.path.isfile(os.path.join(p, 'meta.json')):
         die(f'no staged item {args[0]}')
     shutil.rmtree(p)
@@ -312,10 +387,15 @@ def cmd_discard(args):
 def cmd_approve(args):
     if not args:
         die('usage: stack approve <ID>')
-    p = os.path.join(QUAR, args[0])
-    if not os.path.isfile(os.path.join(p, 'meta.json')):
-        die(f'no staged item {args[0]}')
+    p = staged_dir(args[0])
     m = json.load(open(os.path.join(p, 'meta.json')))
+    safe_name(m.get('name'))
+    safe_topic(m.get('topic'))
+    if m.get('action') not in ('add', 'update'):
+        die(f'unknown staged action {m.get("action")!r}')
+    if not inside(os.path.join(p, 'skill', m['name']), os.path.join(p, 'skill')) or \
+            not inside(os.path.join(LIB, m['topic'], m['name']), LIB):
+        die('staged item resolves outside the hub; refusing')
     # The approval gate: it must be a person at a real terminal. This deters an
     # agent from approving its own staging; it cannot stop a determined one.
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -365,7 +445,7 @@ def _archive_dir(path, topic, stem):
 def cmd_mv(args):
     if len(args) != 2:
         die('usage: stack mv <NAME> <TOPIC>')
-    name, new = args
+    name, new = safe_name(args[0]), safe_name(args[1], 'topic')
     if new not in topics():
         die(f'unknown topic "{new}"; add it to topics in stack.toml first')
     old, path = find_skill(name)
@@ -386,7 +466,7 @@ def cmd_mv(args):
 def cmd_archive(args):
     if len(args) != 1:
         die('usage: stack archive <NAME>')
-    name = args[0]
+    name = safe_name(args[0])
     topic, path = find_skill(name)
     if not topic:
         die(f'no library skill "{name}"')
@@ -409,7 +489,7 @@ def cmd_archive(args):
 def cmd_restore(args):
     if len(args) != 1:
         die('usage: stack restore <NAME>')
-    name = args[0]
+    name = safe_name(args[0])
     if find_skill(name)[0]:
         die(f'"{name}" is already in the library')
     cands = []

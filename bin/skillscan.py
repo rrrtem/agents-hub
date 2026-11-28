@@ -22,6 +22,8 @@ MAX_BYTES = 2_000_000
 MAX_HITS_PER_RULE_PER_FILE = 20
 
 HIDDEN = re.compile('[​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\U000e0000-\U000e007f]')
+# A zero-width joiner between two emoji builds one emoji (❤️‍🔥); that one is not hidden text.
+EMOJI_ZWJ = re.compile('(?<=[☀-➿️\U0001f000-\U0001faff])‍(?=[☀-➿\U0001f000-\U0001faff])')
 RULES = {
     # name: (severity, regex)
     'remote-code-exec': ('high', re.compile(r'(curl|wget)[^\n|]{0,200}\|\s*(sudo\s+)?(ba|z)?sh\b')),
@@ -85,7 +87,7 @@ def scan(root):
                 at = frontmatter_field(text, 'allowed-tools')
                 if at:
                     allowed[rel] = at
-            hidden = sorted({f'U+{ord(c):04X}' for c in HIDDEN.findall(text)})
+            hidden = sorted({f'U+{ord(c):04X}' for c in HIDDEN.findall(EMOJI_ZWJ.sub('', text))})
             if hidden and not (hidden == ['U+FEFF'] and text.startswith('﻿') and text.count('﻿') == 1):
                 tag_chars = any(int(h[2:], 16) >= 0xE0000 for h in hidden)
                 findings.append(('high' if tag_chars else 'medium', 'hidden-unicode', rel, ', '.join(hidden[:8])))

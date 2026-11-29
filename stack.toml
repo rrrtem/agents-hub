@@ -331,6 +331,12 @@ paused = "service work in progress in the IG project (2026-11-28)"
 path ="/Users/fixed/Library/Mobile Documents/com~apple~CloudDocs/B — WIP/RRRTEM IG"
 skills = ["writing-substance", "instagram-story-scripts", "rrrtem-voice"]
 
+[exports.studio]
+# The Instagram Studio repo (private, github.com/rrrtem/rrrtem-ig-studio): what cloud sessions open.
+# ig-pilot is reference only there: publishing needs the Mac.
+path = "/Users/fixed/Projects/rrrtem-ig-studio"
+skills = ["hook-to-story", "writing-substance", "instagram-story-scripts", "rrrtem-voice", "visual-references", "design-brief-research", "interface-craft", "ig-pilot"]
+
 # ── Guards ───────────────────────────────────────────────────────────────
 # Rules that make agents ask before changing the stack, and stop them reading secrets
 # or approving their own downloads. `stack check` reports any that go missing.

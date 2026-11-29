@@ -32,6 +32,7 @@ The user writes in Russian. Always respond and work in English — thinking, too
   - Agents can save only the user's own existing skills (source "own") with a clean scan. A new skill, a third-party skill or a skill with scan findings is saved only by the user, in their own terminal. Tell them; never work around it.
   - A new skill folder created by hand in the library is added to `stack.toml` and linked when the user saves it. Retire a skill with `stack archive`, never by deleting its folder.
   - After an export, commit and push that project's repo. If the skill is also on claude.ai, tell the user to re-upload it there.
+- **The copy for Instagram work in the cloud** is in the private repo `rrrtem/rrrtem-ig-studio`, folder `.agents/skills/` (target `studio`, checkout `~/Projects/rrrtem-ig-studio`). After an export there, commit on a branch and open a PR. Never push to its `main`: that deploys production.
 - **If a copy was edited anyway,** for example by a cloud agent, don't carry the change over by hand. `stack import <target>` stages it, and the user approves it into the master with `stack approve`. A cloud agent that can't reach the hub should describe the change to the user instead of editing the copy.
 - **GitHub backup:**
   - The hub's remote is the private repo `rrrtem/agents-hub`. It is push-only: `stack` pushes after each commit, and `stack push` retries.

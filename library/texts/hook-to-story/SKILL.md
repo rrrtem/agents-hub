@@ -112,7 +112,7 @@ Use the terminal commands from the IG project's `AGENTS.md`. The tags for each l
 | Ideas | `notes`, `title` = a short name, `metadata {"level":"ideas","version":N,"why":"…"}` |
 | Analysis | `notes`, `metadata {"level":"ideas","version":N,"part":"analysis"}`, body with `## Хук` etc.; points separated by a blank line, the second line of a point is its note |
 | Structure | `ai_draft`, `metadata {"level":"structure","ideas":N,"why":"…"}`, body `## Слайд 1 · Обложка` and a line |
-| Words | `ai_draft`, `metadata {"level":"words","structure":N,"why":"…"}`, body `## Slide 1` and the text |
+| Words | `ai_draft`, `metadata {"level":"words","structure":N,"full":true,"why":"…"}`, body `## Slide 1` and the text, every slide. The last Words are the text of the post |
 | Artem's words from a chat | `create_source` (`note`, author Artem) and `link_source` |
 | Archive finds | `link_source` for each post, plus a `research` entry |
 
@@ -128,4 +128,4 @@ Use the terminal commands from the IG project's `AGENTS.md`. The tags for each l
 | The agent's neat sentence shown as Artem's | ⟨⟩, or a question |
 | Slides drafted from a list of methods with no scene | Ask for one moment per method |
 | A general claim on slide 2 | One scene |
-| Text versions in the clean text | Versions live in Words |
+| A separate clean text | The last Words are the text |

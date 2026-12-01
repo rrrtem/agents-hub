@@ -223,8 +223,12 @@ names = ["code-review", "code-simplifier", "security-guidance", "claude-md-manag
 
 [plugins.system]
 topic = "system"
-names = ["i-have-adhd", "explanatory-output-style", "codex-app-tools", "browser", "chrome", "computer-use",
+names = ["i-have-adhd", "codex-app-tools", "browser", "chrome", "computer-use",
          "unified-computer-use", "google-drive", "plugin-management", "work-pets"]
+
+[plugins.explanatory-output-style]
+topic = "system"
+note = "Off in Claude since 2026-12-01: its teaching notes conflict with i-have-adhd"
 
 [plugins.cowork-plugin-management]
 topic = "dev"

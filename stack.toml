@@ -137,6 +137,11 @@ source = "own"
 verified = "scanned on approval 2026-11-28"
 origin = "/private/tmp/claude-501/-Users-fixed--claude-spares-spare-zCjVpE/2e9f72e5-948f-46aa-82a3-e3ade6548047/scratchpad/skill/hook-to-story/"
 
+[skills.migrating-from-webflow]
+topic = "dev"
+source = "own"
+verified = "saved with stack save 2026-12-02"
+
 # ── Skills managed elsewhere (listed so the registry can sort them) ──────
 # claude.ai account skills by Anthropic: Claude only, synced by the account.
 

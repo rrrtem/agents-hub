@@ -1268,14 +1268,15 @@ def cmd_save(args):
     for topic, name in new_skills:
         set_block('skills', name, dict(topic=topic, source='own', verified=f'saved with stack save {TODAY}'))
         print(f'new skill {name}: added to stack.toml (source "own")')
-    paths = [f'library/{t}/{n}' for t, n in names] + (['stack.toml'] if new_skills else [])
+    if new_skills:
+        links()  # before the commit, so a new skill's Codex link goes in with it
+    codex_links = [f'skills/{n}' for _, n in new_skills if os.path.islink(os.path.join(HUB, 'skills', n))]
+    paths = [f'library/{t}/{n}' for t, n in names] + (['stack.toml'] if new_skills else []) + codex_links
     git('add', '-A', '--', *paths)
     label = ', '.join(n for _, n in names)
     git('commit', '-q', '-m', msg or f'{label}: update (stack save)', '--', *paths)
     print(f'saved: {label} ({git("rev-parse", "--short", "HEAD")})')
     push_mirror()
-    if new_skills:
-        links()
     exports = cfg.get('exports', {})
     for t, e in exports.items():
         listed = [n for tp, n in names if n in e.get('skills', []) or tp in e.get('topics', [])]
@@ -1338,13 +1339,13 @@ def cmd_check(args):
         print('  ' + status.replace('\n', '\n  '))
         if changed_skills():
             print('  If the library changes are your own skill edits: stack save NAME -m "what changed"')
-        changed_skills = set()
+        changed_dirs = set()
         for line in status.splitlines():
             path = line[3:].split(' -> ')[-1].strip('"')
             parts = path.split('/')
             if parts[0] == 'library' and len(parts) >= 3:
-                changed_skills.add(os.path.join(LIB, parts[1], parts[2]))
-        for d in sorted(changed_skills):
+                changed_dirs.add(os.path.join(LIB, parts[1], parts[2]))
+        for d in sorted(changed_dirs):
             if os.path.isdir(d):
                 print(f'\nscan of changed skill {d.replace(HOME, "~")}:')
                 print(scan_folder(d).stdout.rstrip())

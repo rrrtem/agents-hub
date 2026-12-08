@@ -279,6 +279,13 @@ why = "Read and curate Are.na channels"
 url = "https://mcp.are.na/mcp"
 targets = ["claude", "codex"]
 
+[mcp.juice]
+topic = "design"
+why = "Juice taste model: turns a design brief into a finished HTML page to build from (used by the juice skill)"
+url = "https://api.tryjuice.ai/mcp"
+targets = ["claude", "codex"]
+note = "Streamable HTTP; needs OAuth sign-in in each tool (added 2026-12-08)"
+
 [mcp.agentation]
 topic = "design"
 why = "Read and resolve UI annotations left with the Agentation toolbar"

@@ -142,6 +142,11 @@ topic = "dev"
 source = "own"
 verified = "saved with stack save 2026-12-02"
 
+[skills.juice]
+topic = "design"
+source = "local:/Users/fixed/.agents/.quarantine/juice-src/juice"
+verified = "scanned on approval 2026-12-08"
+
 # ── Skills managed elsewhere (listed so the registry can sort them) ──────
 # claude.ai account skills by Anthropic: Claude only, synced by the account.
 

@@ -15,8 +15,14 @@ topics = ["research", "texts", "docs", "thinking", "design", "3d", "video", "pub
 # show each one twice. The library copy is the master: after editing, re-upload
 # to claude.ai. When a skill is deleted on claude.ai, remove it here so the
 # hub copy is linked instead (rrrtem-voice and instagram-story-scripts: 2026-11-28).
-claude_exclude = ["chichis-offer", "brainstorm", "design-brief-research"]
-codex_exclude = []
+#
+# brainstorming and impeccable: cloud-only copies of plugin skills (superpowers,
+# impeccable). On this Mac they come from the plugins (Codex has superpowers but
+# not impeccable), so they are excluded from both views; cloud sessions take them
+# with bin/cloud-install.
+# The copies do not follow plugin updates: re-stage after updating a plugin (2026-12-09).
+claude_exclude = ["chichis-offer", "brainstorm", "design-brief-research", "brainstorming", "impeccable"]
+codex_exclude = ["brainstorming", "impeccable"]
 
 # ── Skills in the library ────────────────────────────────────────────────
 # source: own | claude.ai | github:<owner>/<repo>[/<path>]@<commit> | link:<path>
@@ -146,6 +152,11 @@ verified = "saved with stack save 2026-12-02"
 topic = "design"
 source = "local:/Users/fixed/.agents/.quarantine/juice-src/juice"
 verified = "scanned on approval 2026-12-08"
+
+[skills.brainstorming]
+topic = "thinking"
+source = "local:/Users/fixed/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/skills/brainstorming"
+verified = "scanned on approval 2026-12-09"
 
 # ── Skills managed elsewhere (listed so the registry can sort them) ──────
 # claude.ai account skills by Anthropic: Claude only, synced by the account.

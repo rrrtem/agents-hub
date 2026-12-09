@@ -158,6 +158,11 @@ topic = "thinking"
 source = "local:/Users/fixed/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/skills/brainstorming"
 verified = "scanned on approval 2026-12-09"
 
+[skills.impeccable]
+topic = "design"
+source = "local:/Users/fixed/.claude/plugins/cache/impeccable/impeccable/4.11.1/skills/impeccable"
+verified = "scanned on approval 2026-12-09"
+
 # ── Skills managed elsewhere (listed so the registry can sort them) ──────
 # claude.ai account skills by Anthropic: Claude only, synced by the account.
 
